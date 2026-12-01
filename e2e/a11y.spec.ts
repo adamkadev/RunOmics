@@ -3,7 +3,7 @@ import { test, expect } from './fixtures'
 
 const PAGES = ['/', '/activities', '/plan', '/analytics', '/profile', '/goals', '/records']
 // Plan's day buttons speak the whole date and state ("mardi 27 octobre : Repos") over their "M 27" on purpose.
-const ALLOWED = { rule: 'label-content-name-mismatch', within: '[data-testid="day-selector"]' }
+const ALLOWED = { rule: 'label-content-name-mismatch', within: '[data-testid="week-agenda"]' }
 
 for (const url of PAGES) {
   test(`axe finds nothing serious on ${url}`, async ({ page }) => {

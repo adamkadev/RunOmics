@@ -9,22 +9,27 @@ import type { HeatImpactData } from '@/application/usecases/GetHeatImpact'
 import type { RunBests } from '@/domain/activity/paceCurve'
 import type { LoadPair } from '@/domain/training/loadTrend'
 import type { RecoveryDay } from '@/domain/training/recovery'
+import type { NightReading } from './loadRecoveryView'
 import { ChartCardSkeleton } from '@/components/ui/Skeleton'
 import { useSwipeNavigation } from '@/lib/useSwipeNavigation'
 import { useToday } from '@/lib/useToday'
 import { useUrlParam } from '@/lib/useUrlParam'
-import { StickyBar } from '@/components/ui/StickyBar'
+import { PINNED_TOP, StickyBar } from '@/components/ui/StickyBar'
+import { PageHeader } from '@/components/layout/PageHeader'
 import { SegmentedTabs, useSegmentedTabs } from '@/components/ui/SegmentedTabs'
 import { formatDateRange } from '@/lib/formatters'
+import { SECOND_ATHLETE, weeklyRunTarget } from '@/lib/profile'
 import { t } from '@/i18n'
 import { PeriodControl } from './AnalyticsKit'
 import { CoachRead } from './CoachRead'
 import { tabRead } from './coachReadTabs'
+import type { FormMetric } from './LoadTab'
 import {
   LOAD_PERIODS,
   PERIODS,
   WEEK_PERIODS,
   dayWindow,
+  openingPeriod,
   weekRows,
   weekWindow,
   type GoalRaceInput,
@@ -57,6 +62,9 @@ const TABS = [
 
 type TabId = (typeof TABS)[number]['id']
 
+/** Today links its Form, Fitness and Fatigue figures here as `?metric=`. */
+const FORM_METRICS: readonly FormMetric[] = ['form', 'fitness', 'fatigue']
+
 /** Everything the four tabs draw from, raw: each tab windows it itself. */
 export interface AnalyticsBoardData {
   load: LoadDay[]
@@ -68,6 +76,8 @@ export interface AnalyticsBoardData {
   estimated: { loads: boolean; status: boolean }
   /** Daily resting HR; empty until the recovery sync has run. */
   recovery: RecoveryDay[]
+  /** The overnight tracker's sleep and HRV; empty for a deployment without one. */
+  nights: NightReading[]
   weeks: WeeklyTrendPoint[]
   plan: PlanWeekInput[]
   /** Days whose planned session was missed, by Plan's own day states. */
@@ -83,8 +93,10 @@ export interface AnalyticsBoardData {
   /** Each run's duration bests, oldest first; empty until the runs are reprocessed. */
   paceBests: RunBests[]
   ytd: YtdInput | null
-  /** The app's one weekly average: the last 12 complete weeks. */
-  weeklyAvgKm: number | null
+  /** A runner back from a long break: predictions past 5 km wait. */
+  reprise: boolean
+  /** The first run back; null outside a comeback. */
+  returnDate?: string | null
 }
 
 const DEFAULT_PERIOD: Record<TabId, LoadPeriod> = { fitness: '4w', performance: '12w', volume: '12w', health: '12w' }
@@ -93,8 +105,8 @@ function parseAnalyticsTab(value: string | null): TabId {
   return TABS.find((tb) => tb.id === value)?.id ?? 'fitness'
 }
 
-function parseAnalyticsPeriod(value: string | null, tab: TabId): LoadPeriod {
-  return PERIODS.find((p) => p === value) ?? DEFAULT_PERIOD[tab]
+function parseAnalyticsPeriod(value: string | null, fallback: LoadPeriod): LoadPeriod {
+  return PERIODS.find((p) => p === value) ?? fallback
 }
 
 export function AnalyticsClient({ data, today: serverToday }: { data: AnalyticsBoardData; today: string }) {
@@ -102,23 +114,26 @@ export function AnalyticsClient({ data, today: serverToday }: { data: AnalyticsB
   // Tab and period live in the URL, so Back returns to them and a push can open /analytics?tab=volume.
   const [tabParam, setTabParam] = useUrlParam('tab')
   const [periodParam, setPeriodParam] = useUrlParam('period')
+  const [metricParam, setMetricParam] = useUrlParam('metric')
+  const focus = FORM_METRICS.find((m) => m === metricParam) ?? null
   const tab = parseAnalyticsTab(tabParam)
-  const period = parseAnalyticsPeriod(periodParam, tab)
-  const [periods, setPeriods] = useState<Partial<Record<TabId, LoadPeriod>>>({})
+  const opening = (id: TabId) => openingPeriod(DEFAULT_PERIOD[id], data.weeks, serverToday)
+  const period = parseAnalyticsPeriod(periodParam, opening(tab))
   const [offsets, setOffsets] = useState<Partial<Record<TabId, number>>>({})
   const offset = offsets[tab] ?? 0
   const tabsRef = useRef<HTMLDivElement>(null)
 
   function writePeriod(next: TabId, value: LoadPeriod) {
-    setPeriodParam(value === DEFAULT_PERIOD[next] ? null : value)
+    setPeriodParam(value === opening(next) ? null : value)
   }
 
   function selectTab(id: TabId) {
     // Before the new tab paints: a page left even 1-2 pt down sets off iOS's scroll-edge blur over the large title.
     if (window.scrollY !== 0) window.scrollTo({ top: 0, behavior: 'instant' })
-    setPeriods((all) => ({ ...all, [tab]: period }))
+    // The period carries over: a tab swap that changed it changed the numbers being compared.
     setTabParam(id === 'fitness' ? null : id)
-    writePeriod(id, periods[id] ?? DEFAULT_PERIOD[id])
+    setMetricParam(null)
+    writePeriod(id, period)
   }
 
   // A tab swap changes the page under the title without a scroll: have the
@@ -167,37 +182,39 @@ export function AnalyticsClient({ data, today: serverToday }: { data: AnalyticsB
   const coach = useMemo(() => {
     const live = loadTab ? dayWindow(today, period, offset) : weekWindow(today, period as WeekPeriod, offset)
     const weekly = loadTab ? [] : weekRows(data.weeks, data.plan, live as ReturnType<typeof weekWindow>, today)
-    return tabRead({ tab, data, today, period, days: loadTab ? (live as ReturnType<typeof dayWindow>) : null, rows: weekly, live: live.live })
+    return tabRead({
+      tab,
+      data,
+      today,
+      period,
+      days: loadTab ? (live as ReturnType<typeof dayWindow>) : null,
+      rows: weekly,
+      live: live.live,
+      runTarget: SECOND_ATHLETE ? weeklyRunTarget : null,
+    })
   }, [data, today, tab, period, offset, loadTab])
-  const coachEyebrow = t.analytics.cards.coachRead.eyebrow(t.analytics.cards.period.words[period]!, t.analytics.tabs[tab])
 
   return (
     <div className="flex flex-col gap-5">
-      <header className="mb-1.5 flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
-        <div className="flex min-w-0 flex-col gap-1">
-          <h1 data-testid="analytics-title" className="text-display text-foreground">
-            {t.analytics.title}
-          </h1>
-          {/* The subtitle fades under the compact title bar, which sets its
-              opacity from the layout before this page hydrates. */}
-          <p className="truncate text-sm text-muted-foreground" data-testid="analytics-range">
-            {rangeLabel}
-          </p>
-        </div>
-        <PeriodControl periods={loadTab ? LOAD_PERIODS : WEEK_PERIODS} value={period} onChange={setPeriod} />
-      </header>
+      <PageHeader
+        title={t.analytics.title}
+        titleProps={{ 'data-testid': 'analytics-title' }}
+        action={<PeriodControl periods={loadTab ? LOAD_PERIODS : WEEK_PERIODS} value={period} onChange={setPeriod} />}
+      >
+        <p className="truncate text-sm text-muted-foreground" data-testid="analytics-range">
+          {rangeLabel}
+        </p>
+      </PageHeader>
 
-      {/* Its 8 pt of padding is for when it sticks; at rest the tabs sit the
-          page's 14 pt from the header and the coach read. */}
-      <StickyBar ref={tabsRef} top="var(--sticky-top, var(--sticky-alone, max(var(--safe-top), 8px)))" className="-my-2">
-        <SegmentedTabs tabs={analyticsTabs} items={TABS} label={t.analytics.title} size="md" fill onAura />
+      <StickyBar ref={tabsRef} top={PINNED_TOP} className="-my-2">
+        <SegmentedTabs tabs={analyticsTabs} items={TABS} label={t.analytics.title} fill pinned />
       </StickyBar>
 
-      {coach && <CoachRead read={coach} eyebrow={coachEyebrow} />}
+      {coach && <CoachRead read={coach} eyebrow={t.analytics.cards.coachRead.eyebrow} />}
 
       <div {...analyticsTabs.panelProps} {...swipeHandlers}>
         {tab === 'fitness' && days && (
-          <LoadTab window={days} period={period} onShift={shift} today={today} data={data} />
+          <LoadTab window={days} period={period} onShift={shift} today={today} data={data} reprise={data.reprise} focus={focus} neutral={SECOND_ATHLETE} />
         )}
         {tab === 'performance' && days && (
           <PerformanceTab
@@ -212,10 +229,12 @@ export function AnalyticsClient({ data, today: serverToday }: { data: AnalyticsB
             race={data.race}
             heat={data.heat}
             paceBests={data.paceBests}
+            reprise={data.reprise}
+            shortRaces={SECOND_ATHLETE}
           />
         )}
-        {tab === 'volume' && weeks && <VolumeTab rows={rows} live={weeks.live} onShift={shift} ytd={data.ytd} weeklyAvgKm={data.weeklyAvgKm} />}
-        {tab === 'health' && weeks && <IntensityTab rows={rows} live={weeks.live} onShift={shift} plan={data.plan} />}
+        {tab === 'volume' && weeks && <VolumeTab rows={rows} live={weeks.live} onShift={shift} ytd={data.ytd} reprise={data.reprise} />}
+        {tab === 'health' && weeks && <IntensityTab rows={rows} live={weeks.live} onShift={shift} plan={data.plan} neutral={SECOND_ATHLETE} />}
       </div>
     </div>
   )

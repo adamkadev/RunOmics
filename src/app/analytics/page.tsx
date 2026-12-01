@@ -1,3 +1,5 @@
+import type { Metadata } from 'next'
+import { getReprise } from '@/application/usecases/GetReprise'
 import { getAnalyticsData } from '@/application/usecases/GetAnalyticsData'
 import { appTodayIso } from '@/lib/calendarDate'
 import { getVO2maxReadings } from '@/application/usecases/GetVO2maxHistory'
@@ -12,15 +14,17 @@ import { getGoalsPageData } from '@/application/usecases/GetGoalsData'
 import { getActivitySummaries } from '@/application/usecases/GetActivities'
 import { getCoachingOverview } from '@/application/coaching/GetCoachingView'
 import { isRaceDistanceKey, type RaceDistanceKey } from '@/domain/race/distances'
-import { weeklyAverageKm } from '@/domain/training/weeklyAverage'
 import { AnalyticsClient, type AnalyticsBoardData } from '@/components/analytics/AnalyticsClient'
 import { loadPlanWeeks } from '../_data/loadPlanWeeks'
 import { analyticsYtd } from '../_data/analyticsYtd'
-import { getLoadSeries, getRecoveryHistory } from '@/application/usecases/GetLoadRecovery'
+import { getHealthHistory, getLoadSeries, getRecoveryHistory } from '@/application/usecases/GetLoadRecovery'
 import { loadData } from '@/application/usecases/LoadData'
 import { getPaceBests } from '@/application/usecases/GetPaceCurve'
+import { t } from '@/i18n'
 
-export const revalidate = 3600
+export const metadata: Metadata = { title: t.analytics.title }
+
+export const revalidate = 86400
 
 export default async function AnalyticsPage() {
   await loadData()
@@ -36,6 +40,7 @@ export default async function AnalyticsPage() {
   const threshold = getThresholdHistory()?.points ?? []
   const loads = getLoadSeries()
   const status = getTrainingStatusHistory() ?? getLocalTrainingStatusHistory()
+  const reprise = getReprise(today)
   const board: AnalyticsBoardData = {
     load: trainingLoad?.points.map(({ date, ctl, atl }) => ({ date, ctl, atl })) ?? [],
     status: status?.points.map(({ date, status }) => ({ date, status })) ?? [],
@@ -43,6 +48,11 @@ export default async function AnalyticsPage() {
     loads: loads.pairs,
     estimated: { loads: loads.source === 'local', status: status?.source === 'local' },
     recovery: getRecoveryHistory(),
+    nights: getHealthHistory().map(({ date, hrvMs, sleep }) => ({
+      date,
+      ...(hrvMs !== undefined ? { hrvMs } : {}),
+      ...(sleep ? { asleepMinutes: sleep.asleepMinutes } : {}),
+    })),
     weeks: data.weeklyTrends,
     plan: plan.weeks,
     missed: plan.missed,
@@ -61,8 +71,9 @@ export default async function AnalyticsPage() {
     heat: getHeatImpact(),
     balance: getLoadBalance(),
     paceBests: getPaceBests(),
-    weeklyAvgKm: weeklyAverageKm(activities, today),
     ytd: analyticsYtd(activities, yearData, today),
+    reprise: reprise !== null,
+    returnDate: reprise?.since ?? null,
   }
 
   return <AnalyticsClient data={board} today={today} />

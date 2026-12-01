@@ -7,6 +7,7 @@ import { Stat, StatGrid } from '@/components/ui/Stat'
 import { formatClock, formatDelta, formatKm } from '@/lib/formatters'
 import { cn } from '@/lib/utils'
 import { t } from '@/i18n'
+import { REP_ROW, RepCardHeader, TargetTrack } from './RepRows'
 
 interface Props {
   set: RepSet
@@ -27,8 +28,8 @@ function paceOf(split: ActivitySplit): number | null {
 
 function QuietRow({ label, pace, hr }: { label: string; pace: number | null; hr: number | null }) {
   return (
-    <div className={cn(ROW, 'min-h-6 text-subhead')}>
-      <span className="text-subtle-2">·</span>
+    <div className={cn(ROW, 'min-h-6 text-footnote')} data-testid="quiet-row">
+      <span />
       <span className="truncate text-muted-foreground">{label}</span>
       <span className={MUTED_CELL}>{pace ? formatClock(pace) : '–'}</span>
       <span className={MUTED_CELL}>{hr ?? '–'}</span>
@@ -36,12 +37,23 @@ function QuietRow({ label, pace, hr }: { label: string; pace: number | null; hr:
   )
 }
 
+/** Laps the watch split a warm-up into read as one: they are not reps and should not be as loud. */
+function merged(laps: ActivitySplit[]): ActivitySplit | null {
+  if (laps.length === 0) return null
+  const durationSec = laps.reduce((sum, lap) => sum + lap.durationSec, 0)
+  const distanceM = laps.reduce((sum, lap) => sum + lap.distanceM, 0)
+  const hrSec = laps.reduce((sum, lap) => sum + (lap.avgHr !== null ? lap.durationSec : 0), 0)
+  const avgHr = hrSec > 0 ? Math.round(laps.reduce((sum, lap) => sum + (lap.avgHr ?? 0) * lap.durationSec, 0) / hrSec) : null
+  return { ...laps[0]!, durationSec, distanceM, avgHr, laps: [] }
+}
+
 type RepStanding = 'faster' | 'inBand' | 'slower'
 
+/** A slower rep is an outline only: a dark fill disappears on the dark card. */
 const TICK_CLASS: Record<RepStanding, string> = {
-  faster: 'bg-accent',
-  inBand: 'bg-accent',
-  slower: 'bg-muted-foreground',
+  faster: 'bg-[var(--data-done)]',
+  inBand: 'bg-[var(--data-done)]',
+  slower: 'box-border border border-[var(--data-done)] bg-card',
 }
 
 function standingOf(pace: number | null, band: RepSet['band']): RepStanding {
@@ -83,7 +95,9 @@ export function IntervalSet({ set, bare = false }: Props) {
   const inBandAll = set.band !== null && set.inBand === set.reps.length
   const track = trackDomain(set)
   const band = set.band
+  const planned = set.bandSource === 'plan'
   const recovery = recoveryAverage(set.reps)
+  const warmup = merged(set.warmups)
   const warmupLabel = s.intervalTypes.interval_warmup ?? ''
   const cooldownLabel = s.intervalTypes.interval_cooldown ?? ''
   const stridePaces = set.reps.map((r) => r.paceSecPerKm).filter((p): p is number => p !== null)
@@ -97,14 +111,14 @@ export function IntervalSet({ set, bare = false }: Props) {
           // 20 s accelerations: the heart rate lags them, so a band, a spread or a drift would grade noise.
           <StatGrid columns={3}>
             <Stat label={s.stridesLabel} value={set.reps.length} />
-            <Stat label={s.fastest} value={stridePaces.length ? formatClock(Math.min(...stridePaces)) : '—'} />
-            <Stat label={s.average} value={strideAverage ? formatClock(strideAverage) : '—'} />
+            <Stat label={s.fastest} value={stridePaces.length ? formatClock(Math.min(...stridePaces)) : '—'} unit={stridePaces.length ? t.units.perKm : undefined} />
+            <Stat label={s.average} value={strideAverage ? formatClock(strideAverage) : '—'} unit={strideAverage ? t.units.perKm : undefined} />
           </StatGrid>
         ) : (
         <StatGrid columns={3}>
           {band ? (
             <Stat
-              label={s.inBandLabel}
+              label={planned ? s.onTargetLabel : s.inBandLabel}
               value={`${set.inBand}/${set.reps.length}`}
               valueStyle={{ color: inBandAll ? 'var(--pos)' : 'var(--warn)' }}
             />
@@ -126,15 +140,13 @@ export function IntervalSet({ set, bare = false }: Props) {
         <div className={cn(ROW, 'text-caption uppercase tracking-[0.06em] text-muted-foreground')}>
           <span>{s.cols.step}</span>
           <span className="truncate normal-case tracking-normal" data-testid="band-header">
-            {band && !set.strides ? s.bandLabel(`${formatClock(band.min)}–${formatClock(band.max)}`) : ''}
+            {band && !set.strides ? (planned ? s.targetLabel : s.bandLabel)(`${formatClock(band.min)}–${formatClock(band.max)}`) : ''}
           </span>
           <span className="text-right">{s.cols.pace}</span>
           <span className="text-right">{s.cols.hr}</span>
         </div>
 
-        {set.warmups.map((lap, i) => (
-          <QuietRow key={`w${i}`} label={`${warmupLabel} ${km(lap.distanceM)} ${t.units.km}`} pace={paceOf(lap)} hr={lap.avgHr} />
-        ))}
+        {warmup && <QuietRow label={`${warmupLabel} ${km(warmup.distanceM)} ${t.units.km}`} pace={paceOf(warmup)} hr={warmup.avgHr} />}
 
         {set.body && <QuietRow label={`${s.bodyLap} ${km(set.body.distanceM)} ${t.units.km}`} pace={paceOf(set.body)} hr={set.body.avgHr} />}
 
@@ -157,6 +169,39 @@ export function IntervalSet({ set, bare = false }: Props) {
         {set.cooldowns.map((lap, i) => (
           <QuietRow key={`c${i}`} label={`${cooldownLabel} ${km(lap.distanceM)} ${t.units.km}`} pace={paceOf(lap)} hr={lap.avgHr} />
         ))}
+      </div>
+    </section>
+  )
+}
+
+/** Whether the set reads as reps against a band, the case the Reps section shows on its own. */
+export function hasRepTargets(set: RepSet | null): set is RepSet & { band: NonNullable<RepSet['band']> } {
+  return !!set && !set.strides && set.band !== null && trackDomain(set) !== null && set.reps.length > 0
+}
+
+/** The reps alone, each against the band: the lap table keeps the warm-up and recoveries. */
+export function RepSetCard({ set }: { set: RepSet }) {
+  const s = t.activity.splits
+  const track = trackDomain(set)
+  const band = set.band
+  const range = band ? `${formatClock(band.min)}–${formatClock(band.max)}` : null
+  return (
+    <section className={cardClass({ className: 'flex flex-col gap-2' })} data-testid="rep-set">
+      <RepCardHeader note={range ? (set.bandSource === 'plan' ? s.targetLabel : s.bandLabel)(range) : null} />
+      <div className="flex flex-col gap-2">
+        {set.reps.map((rep) => {
+          const standing = standingOf(rep.paceSecPerKm, band)
+          const at = rep.paceSecPerKm !== null && track ? trackPosition(rep.paceSecPerKm, track) * 100 : null
+          const bandSpan = band && track ? { start: trackPosition(band.max, track) * 100, end: trackPosition(band.min, track) * 100 } : null
+          return (
+            <div key={rep.number} className={cn(REP_ROW, 'min-h-6')} data-testid="rep-row">
+              <span className="tabular-nums text-muted-foreground">{rep.number}</span>
+              <TargetTrack at={at} band={bandSpan} off={standing !== 'inBand'} />
+              <span className="font-bold tabular-nums text-foreground">{rep.paceSecPerKm ? formatClock(rep.paceSecPerKm) : '–'}</span>
+              <span className="tabular-nums text-[var(--text-2)]">{rep.avgHr ?? '–'}</span>
+            </div>
+          )
+        })}
       </div>
     </section>
   )

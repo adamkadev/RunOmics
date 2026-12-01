@@ -55,7 +55,6 @@ describe('the data contract', () => {
     expect(errors()).toEqual([])
     expect(warnings().map((p) => `${p.file} ${p.path}`)).toEqual([
       'shoe_choices.json $.runs.1.gearId',
-      'shoe_choices.json $.settings',
       'sync_meta.json $.warnings',
       'sync_meta.json $.seriesFreshness',
     ])
@@ -133,12 +132,12 @@ describe('the data contract', () => {
     expect(warnings()).toEqual([expect.objectContaining({ file: 'athlete.json', path: '$.trainingBreaks[0].reason' })])
   })
 
-  it('refuses an hrReliableFrom that is not a date, since it decides which heart rate is trusted', () => {
+  it('accepts an athlete.json that still carries hrReliableFrom, whatever its value', () => {
     write('athlete.json', { hrReliableFrom: '2026-10-16' })
     expect(checkDataDirectory(dir)).toEqual([])
 
     write('athlete.json', { hrReliableFrom: '16/10/2026' })
-    expect(errors()).toEqual([expect.objectContaining({ file: 'athlete.json', path: '$.hrReliableFrom' })])
+    expect(checkDataDirectory(dir)).toEqual([])
   })
 
   it('refuses a maxWeeklyKm that is not a positive number, since it caps every block', () => {
@@ -147,6 +146,14 @@ describe('the data contract', () => {
 
     write('athlete.json', { maxWeeklyKm: '70' })
     expect(errors()).toEqual([expect.objectContaining({ file: 'athlete.json', path: '$.maxWeeklyKm' })])
+  })
+
+  it('refuses a runningSince that is not a year or a month', () => {
+    write('athlete.json', { runningSince: '2021-04' })
+    expect(checkDataDirectory(dir)).toEqual([])
+
+    write('athlete.json', { runningSince: 'April 2021' })
+    expect(errors()).toEqual([expect.objectContaining({ file: 'athlete.json', path: '$.runningSince' })])
   })
 
   it('accepts the heart-rate source and continuous-run fields, and only warns on unknown values', () => {

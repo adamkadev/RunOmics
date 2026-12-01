@@ -1,12 +1,15 @@
 import { createHash } from 'node:crypto'
 import { getAllActivities } from '@/infrastructure/repositories/JsonActivityRepository'
 import type { Activity, ActivityType } from '@/domain/activity/types'
+import { kindOfRun, type FilterKind } from '@/domain/activity/listKind'
 import { distanceKm } from '@/lib/math'
 import { percentileBounds, type LngLatBounds } from '@/lib/routeFrame'
 
 export interface RouteMeta {
   id: string
   type: ActivityType
+  /** As the Activities list files the run: its type, Long run split out of Base. */
+  kind: FilterKind
   year: string
   date: string
   distanceKm: number
@@ -34,6 +37,8 @@ export interface MapShellData {
   totalCount: number
   totalKm: number
   years: string[]
+  /** Runs with no GPS track: the heat share is of all the running, as the page's total is. */
+  untracked: Pick<RouteMeta, 'kind' | 'year' | 'distanceKm'>[]
 }
 
 export interface AllRoutesData extends MapShellData {
@@ -81,6 +86,7 @@ export function getAllRoutes(): AllRoutesData {
   if (cache?.source === source) return cache.routes
 
   const activities = source.filter((a) => a.route && a.route.length > 1)
+  const kindOf = (a: Activity) => kindOfRun(a)
 
   type ClusterAcc = {
     indices: number[]
@@ -148,6 +154,7 @@ export function getAllRoutes(): AllRoutesData {
     routeMeta: activities.map((a) => ({
       id: a.id,
       type: a.type,
+      kind: kindOf(a),
       year: a.date.slice(0, 4),
       date: a.date.slice(0, 10),
       distanceKm: a.distanceKm,
@@ -159,14 +166,15 @@ export function getAllRoutes(): AllRoutesData {
     totalCount: activities.length,
     totalKm: Math.round(activities.reduce((s, a) => s + a.distanceKm, 0)),
     years: Array.from(new Set(activities.map((a) => a.date.slice(0, 4)))).sort(),
+    untracked: source.filter((a) => !(a.route && a.route.length > 1)).map((a) => ({ kind: kindOf(a), year: a.date.slice(0, 4), distanceKm: a.distanceKm })),
   }
   cache = { source, routes }
   return routes
 }
 
 export function getMapShellData(): MapShellData {
-  const { routeMeta, clusters, defaultClusterIdx, totalCount, totalKm, years } = getAllRoutes()
-  return { routeMeta, clusters, defaultClusterIdx, totalCount, totalKm, years }
+  const { routeMeta, clusters, defaultClusterIdx, totalCount, totalKm, years, untracked } = getAllRoutes()
+  return { routeMeta, clusters, defaultClusterIdx, totalCount, totalKm, years, untracked }
 }
 
 /** Bump when an answer's shape changes: a browser keeps an answer by its version for good. */

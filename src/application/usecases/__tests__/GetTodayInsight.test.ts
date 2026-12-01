@@ -1,9 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import type { TrainingStatus } from '../GetTrainingStatus'
 import type { ActivitySummary, PlannedWorkout } from '@/domain/activity/types'
+import { t } from '@/i18n'
 import { TODAY_SURFACE, todayInsightGuard, todayInsightHash } from '@/domain/ai/todayInsight'
 
-const { getActivitySummaries, readStoredInsight, getTodayPlannedWorkout, getTodayPrescription } = vi.hoisted(() => ({
+const { getActivitySummaries, readStoredInsight, getTodayPlannedWorkout, getTodayPrescription, getGuidance } = vi.hoisted(() => ({
+  getGuidance: vi.fn((): string | null => null),
   getActivitySummaries: vi.fn(),
   readStoredInsight: vi.fn(),
   getTodayPlannedWorkout: vi.fn(),
@@ -14,8 +16,10 @@ vi.mock('../GetActivities', () => ({ getActivitySummaries }))
 vi.mock('../GetPlannedWorkouts', () => ({ getTodayPlannedWorkout }))
 vi.mock('@/application/coaching/GetCoachingView', () => ({ getTodayPrescription }))
 vi.mock('@/infrastructure/repositories/FirestoreInsightsRepository', () => ({ readStoredInsight }))
+vi.mock('../GetReturnProgress', () => ({ getReturnProgress: () => null }))
+vi.mock('@/infrastructure/repositories/JsonCoachingRepository', () => ({ JsonCoachingRepository: class { getGuidance = getGuidance } }))
 
-const { buildTodayContext, getTodayInsight, todayInsightSession } = await import('../GetTodayInsight')
+const { buildTodayContext, getTodayInsight, inComeback, todayInsightSession } = await import('../GetTodayInsight')
 
 const TODAY = '2026-07-20'
 const INSIGHT = { headline: 'Fresh legs today', body: 'Form is back above zero, so the tempo can be honest.' }
@@ -269,5 +273,24 @@ describe('todayInsightSession', () => {
       hash: todayInsightHash(context),
       guard: todayInsightGuard(context),
     })
+  })
+})
+
+describe('a return to running', () => {
+  it('marks a status building back as a comeback, read under the comeback status line', () => {
+    getActivitySummaries.mockReturnValue([])
+    const context = buildTodayContext(status({ buildingBack: true }), null, TODAY)
+    expect(context.comeback).toBe(true)
+    expect(context.eyebrow).toContain(t.dashboard.coachRead.state.comeback)
+    expect(buildTodayContext(status(), null, TODAY).comeback).toBeUndefined()
+  })
+})
+
+describe('inComeback', () => {
+  it('follows the guidance line while it is there, else the read of a break', () => {
+    getGuidance.mockReturnValueOnce('Reprise en cours.')
+    expect(inComeback(status(), TODAY)).toBe(true)
+    expect(inComeback(status(), TODAY)).toBe(false)
+    expect(inComeback(status({ buildingBack: true }), TODAY)).toBe(true)
   })
 })

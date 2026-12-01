@@ -12,10 +12,7 @@ const RING = {
   idle: 'inset 0 0 0 1px var(--line-2)',
 }
 
-/**
- * No custom hue: it could land on the zone and status colours. On a phone the
- * swatches sit at least 44 pt apart so their hit-44 targets never overlap.
- */
+/** No custom hue: it could land on the zone and status colours. Each 44 pt target touches the next, never overlaps it. */
 export function AccentPicker() {
   const accent = useAccent()
   const mounted = useMounted()
@@ -23,7 +20,7 @@ export function AccentPicker() {
   const mode = mounted && resolvedTheme === 'light' ? 'light' : 'dark'
 
   return (
-    <div className="flex flex-nowrap items-center gap-4 sm:gap-2.5" role="group" aria-label={t.settings.accent.title}>
+    <div className="-mr-2 flex shrink-0 flex-nowrap items-center" role="group" aria-label={t.settings.accent.title}>
       {CURATED_ACCENTS.map((option) => {
         const active = mounted && accent === option.id
         const label = t.settings.accent.options[option.id].label
@@ -32,12 +29,12 @@ export function AccentPicker() {
             key={option.id}
             type="button"
             onClick={() => persistAccent(option.id)}
-            aria-label={label}
-            title={label}
             aria-pressed={active}
-            style={{ backgroundColor: option[mode].acc, boxShadow: active ? RING.selected : RING.idle }}
-            className="hit-44 size-[30px] shrink-0 rounded-full transition-transform active:scale-90"
-          />
+            className="hit-44 flex size-11 shrink-0 items-center justify-center transition-transform active:scale-90"
+          >
+            <span aria-hidden style={{ backgroundColor: option[mode].acc, boxShadow: active ? RING.selected : RING.idle }} className="size-7 rounded-full" />
+            <span className="sr-only" data-testid="accent-name">{label}</span>
+          </button>
         )
       })}
     </div>

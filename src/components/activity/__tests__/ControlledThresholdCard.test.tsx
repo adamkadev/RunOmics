@@ -24,12 +24,20 @@ const view: ControlledRunView = {
 }
 
 describe('ControlledThresholdCard', () => {
-  it("reads each rep's heart rate from minute 3 against the target and ceiling, under the session's verdict", () => {
+  it("sets each rep's pace against the plan's target, with its heart rate and the cap", () => {
     render(<ControlledThresholdCard view={view} />)
 
-    expect(screen.getByTestId('controlled-verdict').textContent).toBe(t.coaching.controlledRun.verdicts.over)
-    expect(screen.getByText(t.coaching.controlledRun.band(169, 173))).toBeTruthy()
-    expect(screen.getAllByTestId('controlled-rep').map((row) => row.textContent)).toEqual(['14:36166170', '24:35171174'])
-    expect(screen.getByText(/minute 3|3ᵉ minute/)).toBeTruthy()
+    expect(screen.getByRole('heading').textContent).toBe(`${t.activity.reps.title}${t.activity.splits.targetLabel('4:32–4:40')}`)
+    expect(screen.getByText(t.activity.reps.hrCap(173))).toBeInTheDocument()
+    expect(screen.getAllByTestId('controlled-rep').map((row) => row.textContent)).toEqual(['14:36166', '24:35171'])
+    expect(screen.getAllByTestId('rep-tick').every((tick) => !tick.hasAttribute('data-off'))).toBe(true)
+    expect(screen.getByTestId('controlled-footnote').textContent).toBe(t.coaching.controlledRun.footnote(3, 169, 173))
+  })
+
+  it('turns a rep off the target amber', () => {
+    const fast = { ...view, reading: { ...view.reading, verdict: 'off_guide' as const, reps: [{ ...view.reading.reps[0]!, paceSecPerKm: 262 }] } }
+    render(<ControlledThresholdCard view={fast} />)
+
+    expect(screen.getByTestId('rep-tick')).toHaveAttribute('data-off')
   })
 })

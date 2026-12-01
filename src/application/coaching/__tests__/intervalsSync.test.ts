@@ -5,7 +5,7 @@ import {
   type IntervalsCalendarGateway,
   type IntervalsEventRecord,
 } from '@/application/ports/IntervalsCalendarGateway'
-import type { CoachingPlan, WorkoutPrescription } from '@/domain/coaching/types'
+import type { CoachingPlan, WorkoutEvaluation, WorkoutPrescription } from '@/domain/coaching/types'
 import {
   applyIntervalsSyncPlan,
   buildIntervalsSyncPlan,
@@ -131,6 +131,18 @@ describe('the sync plan', () => {
     expect(syncPlan.operations.map((operation) => operation.action)).toEqual(['keep', 'update'])
   })
 
+  it('sends a paced session with the pace target', () => {
+    const syncPlan = buildIntervalsSyncPlan(plan([easy]), [], null, { today: TODAY })
+
+    expect(syncPlan.operations[0]!.event?.target).toBe('PACE')
+  })
+
+  it('pushes again a paced session already sent on the automatic target', () => {
+    const state = stateWith([{ workout: easy, eventId: '1', hash: intervalsContentHash({ ...toIntervalsWorkoutEvent(easy), target: 'AUTO' }) }])
+
+    expect(buildIntervalsSyncPlan(plan([easy]), [], state, { today: TODAY }).operations[0]!.action).toBe('update')
+  })
+
   it('pushes again a session intervals.icu did not confirm', () => {
     const state = stateWith([{ workout: easy, eventId: '1', status: 'unverified' }])
 
@@ -146,6 +158,15 @@ describe('the sync plan', () => {
       ['create', 'plan-1:a'],
       ['delete', 'plan-1:b'],
     ])
+  })
+
+  it('leaves the event of a session already run on the calendar', () => {
+    const today = workout({ id: 'plan-1:today', date: TODAY })
+    const state = stateWith([{ workout: today, eventId: '9' }, { workout: tempo, eventId: '2' }])
+    const run = { prescriptionId: 'plan-1:today', matchStatus: 'matched' } as unknown as WorkoutEvaluation
+    const syncPlan = buildIntervalsSyncPlan(plan([today, tempo]), [run], state, { today: TODAY })
+
+    expect(syncPlan.operations.map((operation) => [operation.action, operation.prescriptionId])).toEqual([['keep', 'plan-1:b']])
   })
 
   it('skips a race unless asked to sync races', () => {

@@ -1,10 +1,16 @@
 import type { Milestone } from '@/application/usecases/GetMilestones'
 import type { RecurringRoute, RouteRun } from '@/application/usecases/GetRecurringRoutes'
-import { formatDuration } from '@/lib/formatters'
+import { MINUS, PLUS_MINUS, formatDuration } from '@/lib/formatters'
 import { t } from '@/i18n'
+import type { ReturnProgress } from '@/application/usecases/GetReturnProgress'
 
 export const RECORD_TABS = ['best', 'milestones', 'return', 'routes'] as const
 export type RecordTab = (typeof RECORD_TABS)[number]
+
+/** Under way until its milestones are all reached and the card's time after the return has run out. */
+export function returnUnderWay(progress: Pick<ReturnProgress, 'ongoing' | 'pending'> | null): boolean {
+  return progress !== null && (progress.ongoing || progress.pending.length > 0)
+}
 
 /** `return` only while a return from a long break is under way. */
 export function recordTabs(hasReturn: boolean): readonly RecordTab[] {
@@ -29,13 +35,11 @@ export type PredictionGap =
   | { kind: 'at'; text: string }
   | { kind: 'slower'; text: string }
 
-/** `at`: Garmin's predictor and the Riegel fallback can land on the best to the second. */
+/** Predicted minus best, so the time within reach reads negative; `at`: the predictors can land on the best to the second. */
 export function predictionGap(bestSeconds: number, predictedSeconds: number): PredictionGap {
   const gap = Math.round(bestSeconds) - Math.round(predictedSeconds)
-  if (gap === 0) return { kind: 'at', text: t.records.atPotential }
-  return gap > 0
-    ? { kind: 'faster', text: t.records.faster(formatGap(gap)) }
-    : { kind: 'slower', text: t.records.slower(formatGap(gap)) }
+  if (gap === 0) return { kind: 'at', text: `${PLUS_MINUS}${t.records.gapSeconds(0)}` }
+  return gap > 0 ? { kind: 'faster', text: `${MINUS}${formatGap(gap)}` } : { kind: 'slower', text: `+${formatGap(gap)}` }
 }
 
 export function effortGap(seconds: number, bestSeconds: number): string | null {
@@ -95,10 +99,14 @@ export function trailBars(route: RecurringRoute): TrailBar[] {
 export type RouteLatest =
   | { kind: 'new-best'; date: string }
   | { kind: 'behind'; run: RouteRun; gapSeconds: number }
+  | { kind: 'run-walk'; run: RouteRun }
 
+/** Like with like: a run/walk against the run/walks on the route, a run against the runs. */
 export function routeLatest(route: RecurringRoute): RouteLatest | null {
   const latest = route.runs[route.runs.length - 1]
   if (!latest) return null
   if (latest.activityId === route.bestActivityId) return { kind: 'new-best', date: latest.date }
-  return { kind: 'behind', run: latest, gapSeconds: latest.paceSecPerKm - route.bestPaceSecPerKm }
+  const peers = route.runs.filter((run) => run !== latest && !!run.runWalk === !!latest.runWalk)
+  if (peers.length === 0) return latest.runWalk ? { kind: 'run-walk', run: latest } : { kind: 'behind', run: latest, gapSeconds: latest.paceSecPerKm - route.bestPaceSecPerKm }
+  return { kind: 'behind', run: latest, gapSeconds: latest.paceSecPerKm - Math.min(...peers.map((run) => run.paceSecPerKm)) }
 }

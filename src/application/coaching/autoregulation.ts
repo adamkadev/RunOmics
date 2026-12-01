@@ -303,24 +303,57 @@ function currentGuides(byDate: Map<string, WorkoutPrescription[]>, referenceDate
   return guides
 }
 
+const effortMeters = (workout: WorkoutPrescription) => workout.blocks
+  .reduce((sum, block) => sum + (block.kind === 'effort' ? block.target.distanceMeters ?? 0 : 0), 0)
+
+type OfficialFiveK = Pick<OfficialRaceResult, 'activityId' | 'distanceMeters' | 'chipTimeSeconds'>
+
+export interface FiveKCheckRun {
+  activity: Activity
+  date: string
+  seconds: number
+}
+
+/** Every 5K check, raced or prescribed as a time trial, oldest first. */
+export function fiveKCheckRuns(
+  activities: Activity[],
+  byDate: Map<string, WorkoutPrescription[]>,
+  officialResults: OfficialFiveK[] = [],
+): FiveKCheckRun[] {
+  const rules = CONTROLLED_THRESHOLD.fitnessCheck
+  const inRange = (km: number) => km >= rules.distanceKm.min && km <= rules.distanceKm.max
+  const prescribed = (activity: Activity) => byDate.get(dayOf(activity)) ?? []
+  const whole = (activity: Activity) => inRange(activity.distanceKm)
+    && (activity.type === 'Race' || prescribed(activity).some((workout) => workout.type === 'race'))
+  // A check run as prescribed carries its warm-up and cool-down, so only the 5K inside it is timed.
+  const embedded = (activity: Activity) => !whole(activity) && activity.bestEfforts?.['5k'] != null
+    && prescribed(activity).some((workout) => workout.type === 'race' && inRange(effortMeters(workout) / 1_000))
+  // A 5K is a measured course: the chip time when there is one, over 5 km, never the GPS distance.
+  const official = new Map(officialResults.filter((result) => result.distanceMeters === 5_000).map((result) => [result.activityId, result.chipTimeSeconds]))
+  return activities
+    .filter((activity) => isRun(activity) && (whole(activity) || embedded(activity)))
+    .map((activity) => ({
+      activity,
+      date: dayOf(activity),
+      seconds: official.get(activity.id) ?? (embedded(activity) ? Math.round(activity.bestEfforts!['5k']!) : activity.durationSeconds),
+    }))
+    .sort((left, right) => left.date.localeCompare(right.date))
+}
+
 /** The latest 5K, raced or prescribed as a time trial; the first check only sets the baseline. */
 export function readFitnessCheck(
   activities: Activity[],
   byDate: Map<string, WorkoutPrescription[]>,
   referenceDate: string,
-  officialResults: Pick<OfficialRaceResult, 'activityId' | 'distanceMeters' | 'chipTimeSeconds'>[] = [],
+  officialResults: OfficialFiveK[] = [],
 ): FitnessCheck | null {
   const rules = CONTROLLED_THRESHOLD.fitnessCheck
-  const checks = activities
-    .filter((activity) => isRun(activity) && dayOf(activity) <= referenceDate
-      && activity.distanceKm >= rules.distanceKm.min && activity.distanceKm <= rules.distanceKm.max
-      && (activity.type === 'Race' || (byDate.get(dayOf(activity)) ?? []).some((workout) => workout.type === 'race')))
-    .sort((left, right) => dayOf(left).localeCompare(dayOf(right)))
+  const runs = fiveKCheckRuns(activities, byDate, officialResults).filter((run) => run.date <= referenceDate)
+  const checks = runs.map((run) => run.activity)
   const latest = checks.at(-1)
   if (!latest || dayOf(latest) < daysBefore(referenceDate, rules.withinDays)) return null
-  // A 5K is a measured course: the chip time when there is one, over 5 km, never the GPS distance.
-  const official = new Map(officialResults.filter((result) => result.distanceMeters === 5_000).map((result) => [result.activityId, result.chipTimeSeconds]))
-  const seconds = (activity: Activity) => official.get(activity.id) ?? activity.durationSeconds
+  const secondsById = new Map(runs.map((run) => [run.activity.id, run.seconds]))
+  const seconds = (activity: Activity) => secondsById.get(activity.id)!
   const pace = (activity: Activity) => Math.round(seconds(activity) / 5)
   const before = checks.at(-2)
   const previous = before && dayOf(before) >= daysBefore(dayOf(latest), rules.previousWithinDays) ? before : undefined
@@ -443,6 +476,16 @@ export function withGuide(workout: WorkoutPrescription, from: NumberRange, to: N
 }
 
 const km = (metres: number) => `${Number((metres / 1_000).toFixed(1))} km`
+const min = (seconds: number) => `${Math.round(seconds / 60)} min`
+
+/** Whole figures only, so "5 km" leaves "15 km" alone; a French name writes "6,5 km". */
+function replaceFigure(text: string, from: string, to: string): string {
+  for (const [was, now] of [[from, to], [from.replace('.', ','), to.replace('.', ',')]] as const) {
+    const at = text.search(new RegExp(`(?<![\\d.,])${was.replace('.', '\\.')}(?!\\p{L})`, 'u'))
+    if (at !== -1) return text.slice(0, at) + now + text.slice(at + was.length)
+  }
+  return text
+}
 
 export function lighterWorkout(workout: WorkoutPrescription): WorkoutPrescription | null {
   const { thresholdCut, easyCut } = CONTROLLED_THRESHOLD.lighterWeek
@@ -460,20 +503,27 @@ export function lighterWorkout(workout: WorkoutPrescription): WorkoutPrescriptio
   }
   if (!EASY_TYPES.has(workout.type)) return null
   let title = workout.title
+  let shortName = workout.shortName
+  const rename = (from: string, to: string) => {
+    title = replaceFigure(title, from, to)
+    if (shortName !== undefined) shortName = replaceFigure(shortName, from, to)
+  }
   const blocks = workout.blocks.map((block) => {
     if (block.kind !== 'effort') return block
     const { distanceMeters, durationSeconds } = block.target
     if (distanceMeters !== undefined) {
       const shorter = Math.max(1_000, Math.round((distanceMeters * (1 - easyCut)) / 500) * 500)
-      title = title.replace(km(distanceMeters), km(shorter))
+      rename(km(distanceMeters), km(shorter))
       return { ...block, target: { ...block.target, distanceMeters: shorter } }
     }
     if (durationSeconds !== undefined) {
-      return { ...block, target: { ...block.target, durationSeconds: Math.max(600, Math.round((durationSeconds * (1 - easyCut)) / 60) * 60) } }
+      const shorter = Math.max(600, Math.round((durationSeconds * (1 - easyCut)) / 60) * 60)
+      rename(min(durationSeconds), min(shorter))
+      return { ...block, target: { ...block.target, durationSeconds: shorter } }
     }
     return block
   })
-  return { ...workout, title, blocks }
+  return { ...workout, title, ...(shortName !== undefined ? { shortName } : {}), blocks }
 }
 
 export function lighterWeekSessions(plan: CoachingPlan, flaggedDate: string, referenceDate: string): WorkoutPrescription[] {

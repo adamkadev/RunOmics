@@ -29,15 +29,16 @@ describe('SegmentedTabs sizes', () => {
     expect(track).not.toMatch(/\bborder\b/)
   })
 
-  it('draws the glass variant as a 44 pt .lg capsule with its layers', () => {
+  it("draws a pinned row as a 44 pt capsule of the bar's neutral glass, with its layers", () => {
     function Glassy() {
       const tabs = useSegmentedTabs({ ids: ['a', 'b'] as const, value: 'a', onChange: () => {} })
-      return <SegmentedTabs tabs={tabs} items={[{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }]} label="Tabs" barMirror />
+      return <SegmentedTabs tabs={tabs} items={[{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }]} label="Tabs" pinned />
     }
     render(<Glassy />)
     const list = screen.getByRole('tablist')
     expect(list.className).toMatch(/\blg\b/)
     expect(list.className).toContain('h-11')
+    expect(list.className).toContain('lg-bar')
     expect([...list.querySelectorAll(':scope > i')].map((i) => i.className)).toEqual(['lg-blur', 'lg-edge', 'lg-tint'])
     expect(screen.getByRole('tab', { name: 'A' }).className).toContain('bg-[var(--tab-pill)]')
     expect(list.className).not.toContain('lg-stuck-in')
@@ -73,19 +74,17 @@ describe('SegmentedTabs sizes', () => {
           "hit-44 flex items-center justify-center whitespace-nowrap transition-colors h-[34px] text-[15px] tracking-[-0.015rem] min-w-0 flex-auto px-1.5 min-[400px]:px-2.5 sm:px-3 rounded-full bg-[var(--segmented-pill)] font-semibold text-foreground shadow-[var(--segmented-pill-shadow)]",
           "hit-44 flex items-center justify-center whitespace-nowrap transition-colors h-[34px] text-[15px] tracking-[-0.015rem] min-w-0 flex-auto px-1.5 min-[400px]:px-2.5 sm:px-3 rounded-full font-medium text-[var(--text-2)] hover:text-foreground",
         ],
-        "track": "flex shrink-0 gap-0.5 rounded-full p-[3px] bg-[var(--segmented-track)] w-full",
+        "track": "flex shrink-0 gap-0.5 rounded-full p-[3px] seg-glass w-full",
       }
     `)
   })
 
-  it('frosts its track on the background glow', () => {
-    function OnAura() {
+  it('draws every track as glass', () => {
+    function Track() {
       const tabs = useSegmentedTabs({ ids: ['a', 'b'] as const, value: 'a', onChange: () => {} })
-      return <SegmentedTabs tabs={tabs} items={[{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }]} label="Tabs" size="md" onAura />
+      return <SegmentedTabs tabs={tabs} items={[{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }]} label="Tabs" size="md" />
     }
-    render(<OnAura />)
-    const track = screen.getByRole('tablist').className
-    expect(track).toMatch(/(^|\s)on-aura(\s|$)/)
-    expect(track).not.toContain('bg-[var(--segmented-track)]')
+    render(<Track />)
+    expect(screen.getByRole('tablist').className).toMatch(/(^|\s)seg-glass(\s|$)/)
   })
 })

@@ -148,6 +148,7 @@ The reasoning behind these rules, and the training science they came from, is in
 - Read the check-ins as first-hand evidence of readiness, as the notes are, never as a fitness signal: do not slow a prescribed pace or re-test a threshold because of them. Several recent mornings of poor sleep, soreness or stress argue for holding volume rather than raising it; an illness flag in the last days argues for fewer runs and reducedVolume, named as the reason. A session skipped as ill counts as an illness flag; one skipped for rest or life is a session not run, never a sign of lost fitness.
 - Treat a niggle reported on several recent days, at pain 4 or more, or that changed a run, like a recorded injury: name the site and side in the plan rationale and ramp the tissue it involves more gradually than the weekly total otherwise allows. A niggle is not a diagnosis: never name one or prescribe treatment.
 - A day without a check-in means nothing was recorded, never that the morning was fine. When context.wellness is absent the check-ins could not be read, so say nothing about them rather than reading an absence as health.
+- context.overnight, present only for an athlete who sleeps with a tracker, carries the nights of the last 28 days, newest first, each under the day it ended: sleepMinutes asleep, hrvMs the night's average heart rate variability, and restingHrBpm read asleep. A field missing from a night means the tracker recorded none, never a normal night. Read it with the check-ins and as they are read, never as a fitness signal and never to slow a prescribed pace: several recent nights well short of the athlete's usual sleep, or HRV under its usual range while resting heart rate sits above its usual, support holding volume; a single night is noise. Where the readings and the check-ins disagree, the check-ins weigh more.
 
 ## Returning to running
 
@@ -156,7 +157,7 @@ The reasoning behind these rules, and the training science they came from, is in
 - While returning, keep the watch simple: write no notes on any step and no workout notes, and make the workout description one short line in the athlete's language: the stop rule below, or, when the guidance asks for no stop signals, a few plain words about the run. Guide the running by effort - the talk test the guidance gives, or, when it gives none, talking in full sentences - and write that, with any walk-down rule the guidance gives with a heart-rate zone (walk above one heart rate until back under another), in week.focus, which the app shows and the watch does not. When the guidance gives no zone there is no heart-rate target, and no heart-rate figure goes on the watch.
 - While returning, progress one step at a time - longer running intervals first, then shorter walks - and only when the latest notes, RPE and check-ins say the sessions felt comfortable. After a hard session, pain or a symptom, repeat the week rather than progress it, and say why in week.focus.
 - While returning, prescribe no quality work: no tempo, threshold, VO2max, anaerobic, sprint, race-pace or hill session, no strides and no long run. Every session is easy or recovery.
-- While returning, make the stop rule every workout's one-line description, unless the guidance says "no stop signals": then write no stop rule or symptom warning anywhere in the plan. The stop rule: stop, and see the athlete's clinician, on pain at an injured site, or, after pregnancy, on leaking or urgency, heaviness, pressure or dragging in the pelvis, or pelvic or lower-back pain. Defer to the clinician, through the guidance when it carries their instructions, on when running may progress; never diagnose, prescribe treatment or promise a date the athlete will be back by.
+- While returning, make the stop rule every workout's one-line description, unless the guidance says "no stop signals" (in French, « pas de signaux d'arrêt »): then write no stop rule or symptom warning anywhere in the plan. The stop rule: stop, and see the athlete's clinician, on pain at an injured site, or, after pregnancy, on leaking or urgency, heaviness, pressure or dragging in the pelvis, or pelvic or lower-back pain. Defer to the clinician, through the guidance when it carries their instructions, on when running may progress; never diagnose, prescribe treatment or promise a date the athlete will be back by.
 
 ## Encoding the workouts
 
@@ -179,13 +180,25 @@ on their own, to a change to the live plan, which names the sessions it writes t
 `validateDraftNames` in `src/application/coaching/workoutNames.ts` holds a plan to
 them (design review, Oct 2026).
 
-- Name each workout in its title as its session type, then " · " and its structure when it has one: "Threshold · 3 × 8′ @ 4:25", "Easy · 54 min + 6 strides", "VO₂ intervals · 5 × 3′". A session without structure is its type alone: "Recovery run", "Easy run", "Long run". The type leads so that the word telling two sessions apart survives a watch that shows only the first characters.
-- The session types are Recovery run, Easy run, Easy, Long run, Tempo, Threshold, VO₂ intervals, Anaerobic, Sprints and Race; an easy run is "Easy" when a structure follows it.
+- Name each workout in its title as its session type, then " · " and its structure when it has one: "Threshold · 3 × 8′ @ 4:25", "VO₂ intervals · 5 × 3′". An easy run with strides is its type, " + " and how many: "Easy run + 6 strides", never the easy part's length, which is shown beside the name. A session without structure is its type alone: "Recovery run", "Easy run", "Long run". The type leads so that the word telling two sessions apart survives a watch that shows only the first characters.
+- The session types are Recovery run, Easy run, Long run, Tempo, Threshold, VO₂ intervals, Anaerobic, Sprints and Race; an easy run is "Easy run" with or without strides, never "Easy" alone.
 - Write repetitions as their count, the multiplication sign and their length with the prime: "3 × 8′", never "3 x 8", "3x8'" or "3 x 7:40". Round a repetition to the nearest minute (7:40 is 8′); one under a minute keeps its seconds with the double prime ("10 × 30″").
 - Put the repetitions' target pace last, after " @ ": "@ 4:25", the middle of their pace range, with no unit and never a range.
 - Keep a name to 28 characters, so it fits a row on a phone and on the watch; drop the pace first when it would not fit.
 - Use sentence case in names: capitalise the first word only, unless a proper noun follows.
 - Never use " - " in a name, and never put the session's total distance, its total duration or its zone in it. Each is computed from the blocks and shown beside the name, and a figure written into the name is a second source of truth that drifts from the session it names.
-- Give every workout a shortName of at most 18 characters for a tight row, the name itself when it already fits: "Threshold 3×8′", "Easy + strides", "Long run".
-- Give a workout with repetitions or extras a structure that states them as its blocks have them: {"reps": 3, "repMinutes": 8, "targetPace": "4:25"} for "Threshold · 3 × 8′ @ 4:25", {"extras": ["6 strides"]} for "Easy · 54 min + 6 strides".
+- Give every workout a shortName of at most 18 characters for a tight row, the name itself when it already fits: "Threshold 3×8′", "Easy + 6 strides", "Long run". Strides keep their count in the shortName too.
+- Give a workout with repetitions or extras a structure that states them as its blocks have them: {"reps": 3, "repMinutes": 8, "targetPace": "4:25"} for "Threshold · 3 × 8′ @ 4:25", {"extras": ["6 strides"]} for "Easy run + 6 strides".
 - A run inherits the name of the session it was, so keep each name specific enough to tell its session apart in a list of runs.
+
+## Describing the workouts
+
+The description is the one line Plan, Today and the watch show under the name. These bullets
+also go to a change to the live plan. `validateWorkoutDescriptions` in
+`src/application/coaching/draftRules.ts` refuses a description that repeats its title, and a
+quality session's description copied word for word into another week.
+
+- Give every workout a description of one sentence, about 90 characters at most, in the athlete's language, saying what is specific to this session this week: its job in the block, what changed since the last one, or the one cue for running it.
+- Never define the session type in the description and never repeat the title: the name already says what kind of session it is. Write "One more repetition than last week, same guide." or « Une répétition de plus que la semaine dernière, même allure. », never "Long-repetition controlled threshold: repetitions held between your two thresholds." or « Seuil contrôlé : répétitions tenues entre tes deux seuils. ».
+- A quality session's place in the block moves from week to week, so its description does too: never copy one word for word into another week.
+- While returning, the description is the one line the return-to-running rules give instead.

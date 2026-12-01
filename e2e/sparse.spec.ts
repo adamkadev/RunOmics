@@ -13,10 +13,11 @@ function returnBlock() {
   return { first: first!.date, missed: missed!.date, firstRun: runs.find((run) => run.date === first!.date)! }
 }
 
-test('Today holds its reading while building back, naming no form band', async ({ page, t }) => {
+test('Today leads with the session while building back, naming no form band', async ({ page, t }) => {
   await page.goto('/')
-  await expect(page.getByTestId('readiness-status')).toHaveText(t.dashboard.readiness.buildingBack)
-  for (const band of Object.values(t.formBand)) await expect(page.getByTestId('readiness-card')).not.toContainText(band)
+  await expect(page.getByTestId('metric-form')).toHaveCount(0)
+  for (const band of Object.values(t.formBand)) await expect(page.getByRole('main')).not.toContainText(band)
+  await expect(page.getByRole('navigation').getByRole('link', { name: t.nav.tabItems.analytics })).toHaveCount(0)
   await expect(page.getByTestId('this-week-link')).not.toContainText(`/ 0 ${t.units.km}`)
 })
 
@@ -30,13 +31,13 @@ test('a run the watch typed VO2 max counts as its easy session done', async ({ p
   const { first, firstRun } = returnBlock()
   expect(firstRun.type).toBe('VO2Max')
   await page.goto(`/plan?date=${first}`)
-  await expect(page.getByTestId(`plan-day-done-${first}`).getByRole('img', { name: t.plan.dayCard.asPlanned })).toBeVisible()
+  await expect(page.getByTestId(`day-${first}`).getByRole('img', { name: t.sessionState.done })).toBeVisible()
 })
 
 test('a session with no run reads as missed', async ({ page, t }) => {
   const { missed } = returnBlock()
   await page.goto(`/plan?date=${missed}`)
-  await expect(page.getByTestId(`plan-day-done-${missed}`)).toContainText(t.sessionState.missed)
+  await expect(page.getByTestId(`day-${missed}`).getByTestId('agenda-mark')).toHaveText(t.sessionState.missed)
 })
 
 test('the owner marks a missed session skipped, which Firestore keeps, and takes it back', async ({ page, t }) => {
@@ -46,7 +47,8 @@ test('the owner marks a missed session skipped, which Firestore keeps, and takes
   const s = t.plan.dayCard
 
   await page.goto(`/plan?date=${missed}`)
-  const day = page.getByTestId(`plan-day-done-${missed}`)
+  const day = page.getByTestId(`day-${missed}`)
+  await day.getByRole('button').first().click()
   await day.getByRole('button', { name: s.markSkipped }).click()
   await day.getByRole('button', { name: s.skipReasons.ill }).click()
   await expect(day.getByTestId('skipped-mark')).toHaveText(s.skippedFor(s.skipReasons.ill))
@@ -54,17 +56,18 @@ test('the owner marks a missed session skipped, which Firestore keeps, and takes
 
   const later = await page.context().newPage()
   await later.goto(`/plan?date=${missed}`)
-  const sameDay = later.getByTestId(`plan-day-done-${missed}`)
+  const sameDay = later.getByTestId(`day-${missed}`)
+  await sameDay.getByRole('button').first().click()
   await expect(sameDay.getByTestId('skipped-mark')).toHaveText(s.skippedFor(s.skipReasons.ill))
   await sameDay.getByRole('button', { name: s.undoSkip }).click()
-  await expect(sameDay).toContainText(t.sessionState.missed)
+  await expect(sameDay.getByTestId('agenda-mark')).toHaveText(t.sessionState.missed)
   await expect.poll(async () => (await readDocument(`wellness/${missed}`))?.skipped).toBeUndefined()
 })
 
 test('a run the watch typed VO2 max is named as its easy session', async ({ page, t }) => {
   await page.goto(`/activities/${returnBlock().firstRun.id}`)
-  await expect(page.getByTestId('run-verdict')).toContainText(t.activityTypes.Base)
-  await expect(page.getByTestId('run-verdict')).not.toContainText(t.activityTypes.VO2Max)
+  await expect(page.getByTestId('run-verdict')).toContainText(t.activityTypes.Base, { ignoreCase: true })
+  await expect(page.getByTestId('run-verdict')).not.toContainText(t.activityTypes.VO2Max, { ignoreCase: true })
 })
 
 test('no run in the list reads VO2 max', async ({ page, t }) => {
@@ -84,8 +87,12 @@ test('Progress shows the coach’s current block where a race would be, and Athl
   await expect(page.getByTestId('block-tile')).toHaveAttribute('href', '/plan')
   await expect(page.getByTestId('block-name')).toHaveText(nextSession().block)
   await expect(page.getByTestId('race-tile')).toHaveCount(0)
-  await expect(page.getByTestId('year-hero')).toHaveAttribute('href', '/all-time')
+  await expect(page.getByTestId('year-row')).toHaveAttribute('href', '/all-time')
   await expect(page.getByTestId('athlete-row')).toContainText(t.profile.hub.athleteZones)
+  await expect(page.getByTestId('hub-season').getByRole('link').first()).toHaveAttribute('data-testid', 'comeback-row')
+  await expect(page.getByTestId('comeback-bar')).toBeVisible()
+  await expect(page.getByTestId('shoes-bar')).toBeVisible()
+  await expect(page.getByTestId('shoes-row-value')).toHaveCount(0)
   expect(await (await request.get('/profile')).text()).not.toContain(nextSession().block)
 })
 
@@ -107,29 +114,31 @@ test('Plan names the coach’s block, out of the page’s HTML, and leaves the c
   await expect(phase).not.toContainText(t.plan.weekPurpose.generalPreparation)
 
   await page.goto(`/plan?date=${upcoming.date}`)
-  const card = page.getByTestId(`plan-workout-${upcoming.id}`)
-  await expect(card.getByTestId('workout-steps')).toContainText(t.plan.row.walk('1:00'))
-  await expect(card).not.toContainText(upcoming.description)
+  const row = page.getByTestId(`day-${upcoming.date}`)
+  await expect(row).not.toContainText(upcoming.description)
+  await row.getByRole('button').first().click()
+  await expect(page.getByTestId('session-sheet').getByTestId('workout-steps')).toContainText(t.plan.row.walk('1:00'))
 
   const html = await (await request.get(`/plan?date=${upcoming.date}`)).text()
   expect(html).not.toContain(block)
   expect(html).not.toContain('minutes de course')
 })
 
-test('a run before the armband reads its heart rate as untrusted, and one after it does not', async ({ page, t }) => {
+test('a wrist run before the armband keeps its heart rate, as one after it does', async ({ page, t }) => {
   const athlete = read('athlete.json') as { hrReliableFrom: string }
   const runs = Object.values(
     Object.fromEntries((read('activities/index.json') as { months: string[] }).months.flatMap((month) =>
-      (read(`activities/${month}.json`).activities as { id: string; date: string }[]).map((run) => [run.id, run]))),
+      (read(`activities/${month}.json`).activities as { id: string; date: string; hrSource?: string }[]).map((run) => [run.id, run]))),
   ).sort((a, b) => a.date.localeCompare(b.date))
-  const before = runs.filter((run) => run.date < athlete.hrReliableFrom).at(-1)!
+  const before = runs.filter((run) => run.date < athlete.hrReliableFrom && run.hrSource === 'wrist').at(-1)!
   const after = runs.find((run) => run.date >= athlete.hrReliableFrom)!
 
-  await page.goto(`/activities/${before.id}`)
-  await expect(page.getByTestId('run-hr-untrusted')).toHaveText(t.activity.dataQuality.hrUntrusted.beforeReliable)
-  await page.goto(`/activities/${after.id}`)
-  await expect(page.getByTestId('run-verdict')).toBeVisible()
-  await expect(page.getByTestId('run-hr-untrusted')).toHaveCount(0)
+  for (const run of [before, after]) {
+    await page.goto(`/activities/${run.id}`)
+    await expect(page.getByTestId('run-verdict')).toBeVisible()
+    await expect(page.getByTestId('run-hr-untrusted')).toHaveCount(0)
+    await expect(page.getByTestId('run-stats')).toContainText(t.units.bpm)
+  }
 })
 
 test('Plan shows the return’s running minutes per week and its longest non-stop run', async ({ page }) => {
@@ -156,7 +165,8 @@ test('Goals with no goal or race says so and points to the editor in Settings', 
 test('Plan’s run/walk session carries no watch line and no heart rate', async ({ page, t }) => {
   const { upcoming } = nextSession()
   await page.goto(`/plan?date=${upcoming.date}`)
-  const card = page.getByTestId(`plan-workout-${upcoming.id}`)
+  await page.getByTestId(`day-${upcoming.date}`).getByRole('button').first().click()
+  const card = page.getByTestId('session-sheet')
   await expect(card.getByTestId('workout-steps')).toBeVisible()
   await expect(card).not.toContainText(t.units.bpm)
   await expect(card).not.toContainText('Montre')

@@ -9,10 +9,11 @@ import { activeDaysInYear, dayLevel, type DayLevel } from '@/components/consiste
 import { isPlaceholderRaceName, raceDisplayName } from '@/components/goals/raceName'
 import { isRaceDistanceKey } from '@/domain/race/distances'
 import { wearStatus, type WearStatus } from '@/domain/shoe/wearStatus'
-import { WEEKLY_RUN_TARGET } from '@/domain/training/weeklyRunTarget'
+import { weeklyRunTarget } from '@/lib/profile'
 import { DISTANCE_KEY, EFFORTS } from '@/domain/activity/effort'
 import type { CoachingOverview } from '@/application/coaching/GetCoachingView'
-import { phaseWeek, planPhaseSpans } from '@/components/plan/planPhaseSpans'
+import { generalBlockWeek, phaseWeek, planPhaseSpans } from '@/components/plan/planPhaseSpans'
+import { ownBlockStart } from '@/domain/coaching/blockSpan'
 
 export interface ProgressHubView {
   year: number
@@ -39,7 +40,7 @@ export interface ProgressHubView {
   } | null
   /** The coach's current block, drawn in the race card's place while no race is planned. */
   /** `general`: a block toward no race, which the coach's own name replaces once the signed-in client reads it. */
-  block: { name: string; general: boolean; week: number; total: number; done: number; planned: number } | null
+  block: { name: string; general: boolean; week: number; total: number; today: string; done: number; planned: number } | null
   vo2max: {
     value: number
     delta: number | null
@@ -48,7 +49,7 @@ export interface ProgressHubView {
     lthrBpm: number | null
     grade: { letter: string; topPercent: number | null } | null
   } | null
-  records: { key: string; label: string; seconds: number; recent: boolean }[]
+  records: { key: string; label: string; seconds: number; date: string | null }[]
   consistency: {
     weeks: HeatCell[][]
     activeDays: number
@@ -56,7 +57,7 @@ export interface ProgressHubView {
     thisWeek: { runs: number; target: number }
     strip: StreakWeek[]
   }
-  shoes: { gearId: string; name: string; km: number; maxKm: number; status: WearStatus }[]
+  shoes: { gearId: string; name: string; km: number; maxKm: number; wearPct: number; status: WearStatus }[]
   allTime: {
     km: number
     runs: number
@@ -77,7 +78,8 @@ export interface StreakWeek {
 export const STREAK_STRIP_WEEKS = 26
 const STRIP_MIN_PCT = 20
 
-export function streakStrip(days: readonly HeatmapDay[], today: string, target: number): StreakWeek[] {
+/** From a reprise's first week back when there is one: the weeks of the break would be an empty strip. */
+export function streakStrip(days: readonly HeatmapDay[], today: string, target: number, since: string | null = null): StreakWeek[] {
   const thisMonday = isoDate(startOfWeek(new Date(`${today}T00:00:00`)))
   const runsByWeek = new Map<string, number>()
   for (const day of days) {
@@ -85,9 +87,10 @@ export function streakStrip(days: readonly HeatmapDay[], today: string, target: 
     const monday = isoDate(startOfWeek(new Date(`${day.date}T00:00:00`)))
     runsByWeek.set(monday, (runsByWeek.get(monday) ?? 0) + day.sessionCount)
   }
+  const fromMonday = since ? isoDate(startOfWeek(new Date(`${since}T00:00:00`))) : null
   const mondays = Array.from({ length: STREAK_STRIP_WEEKS }, (_, i) =>
     isoDate(addDays(new Date(`${thisMonday}T00:00:00`), -7 * (STREAK_STRIP_WEEKS - 1 - i))),
-  )
+  ).filter((monday) => !fromMonday || monday >= fromMonday)
   const max = Math.max(1, ...mondays.map((m) => runsByWeek.get(m) ?? 0))
   return mondays.map((monday) => {
     const runs = runsByWeek.get(monday) ?? 0
@@ -126,6 +129,8 @@ export interface HubInput {
   streakWeeks: number
   shoes: ShoeStats[]
   coaching?: CoachingOverview | null
+  /** A reprise's first run back: no grade or percentile, and the streak counted from it. */
+  repriseSince?: string | null
 }
 
 function runsThisWeek(activities: HubInput['activities'], today: string): number {
@@ -137,7 +142,6 @@ const HUB_RECORDS = ['1k', '5k', '10k', 'half']
 /** 12 weeks, the window Analytics reads VO2max's change over. */
 const VO2_WINDOW_DAYS = 84
 const HEAT_WEEKS = 12
-const NEW_RECORD_DAYS = 30
 
 function raceName(race: NextRaceSpotlight['race']): string | null {
   const name = raceDisplayName(race)
@@ -188,7 +192,9 @@ export function heatWeeks(days: HeatmapDay[], today: string): HeatCell[][] {
 /** Named and counted as Plan's phase card does. */
 export function currentBlock(coaching: CoachingOverview | null | undefined, today: string): ProgressHubView['block'] {
   if (!coaching || today > coaching.plan.block.endDate) return null
-  const phase = phaseWeek(planPhaseSpans(coaching, []), isoDate(startOfWeek(new Date(`${today}T00:00:00`))))
+  const monday = isoDate(startOfWeek(new Date(`${today}T00:00:00`)))
+  const block = { startDate: ownBlockStart(coaching.plan), endDate: coaching.plan.block.endDate }
+  const phase = generalBlockWeek(phaseWeek(planPhaseSpans(coaching, []), monday), block, monday)
   if (!phase) return null
   const sessions = coaching.workouts.filter((w) => w.state !== 'cancelled')
   return {
@@ -196,6 +202,7 @@ export function currentBlock(coaching: CoachingOverview | null | undefined, toda
     general: phase.span.key === 'general',
     week: phase.week,
     total: phase.total,
+    today,
     done: sessions.filter((w) => w.state === 'completed').length,
     planned: sessions.length,
   }
@@ -214,8 +221,6 @@ export function progressHubView(input: HubInput): ProgressHubView {
   const records = HUB_RECORDS.map((key) => input.records.find((r) => r.key === key)).filter(
     (r): r is RecordEntry & { seconds: number } => !!r && r.seconds !== null,
   )
-  const newSince = isoDate(addDays(new Date(`${input.today}T00:00:00`), -NEW_RECORD_DAYS))
-  const latestDate = records.reduce<string | null>((max, r) => (r.date && (!max || r.date > max) ? r.date : max), null)
 
   const firstYear = input.sinceDate ? Number(input.sinceDate.slice(0, 4)) : year
   const yoy = input.prevYear ? yearOverYear(input.activities, input.today) : null
@@ -257,9 +262,9 @@ export function progressHubView(input: HubInput): ProgressHubView {
     vo2max:
       vo2Value !== null
         ? {
-            value: Math.round(vo2Value),
-            grade: input.vo2Grade ?? null,
-            delta: vo2Window.length >= 2 ? Math.round(vo2Window.at(-1)!.vo2max - vo2Window[0]!.vo2max) : null,
+            value: Math.round(vo2Value * 10) / 10,
+            grade: input.repriseSince ? null : (input.vo2Grade ?? null),
+            delta: vo2Window.length >= 2 ? Math.round((vo2Window.at(-1)!.vo2max - vo2Window[0]!.vo2max) * 10) / 10 : null,
             series: vo2Window.map((s) => s.vo2max),
             thresholdPaceSecPerKm: input.athlete.thresholdPaceSecPerKm ?? null,
             lthrBpm: input.athlete.lthrBpm ?? null,
@@ -269,20 +274,20 @@ export function progressHubView(input: HubInput): ProgressHubView {
       key: r.key,
       label: r.label,
       seconds: r.seconds,
-      recent: r.date !== null && r.date === latestDate && r.date >= newSince,
+      date: r.date,
     })),
     consistency: {
       weeks: heatWeeks(input.heatmapDays, input.today),
       // The Consistency page's own count, so the two agree.
       activeDays: activeDaysInYear(input.heatmapDays, input.today),
       streakWeeks: input.streakWeeks,
-      thisWeek: { runs: runsThisWeek(input.activities, input.today), target: WEEKLY_RUN_TARGET },
-      strip: streakStrip(input.heatmapDays, input.today, WEEKLY_RUN_TARGET),
+      thisWeek: { runs: runsThisWeek(input.activities, input.today), target: weeklyRunTarget },
+      strip: streakStrip(input.heatmapDays, input.today, weeklyRunTarget, input.repriseSince ?? null),
     },
     shoes: input.shoes
       .filter((s) => !s.retired)
       .sort((a, b) => b.totalKm - a.totalKm)
-      .map((s) => ({ gearId: s.gearId, name: s.name, km: Math.round(s.totalKm), maxKm: s.maxKm, status: wearStatus(s.wearPercent) })),
+      .map((s) => ({ gearId: s.gearId, name: s.name, km: Math.round(s.totalKm), maxKm: s.maxKm, wearPct: s.wearPercent, status: wearStatus(s.wearPercent) })),
     allTime: {
       km: Math.round(input.allTime.distanceKm),
       runs: input.allTime.sessionCount,
@@ -294,4 +299,14 @@ export function progressHubView(input: HubInput): ProgressHubView {
       }),
     },
   }
+}
+
+const RETURN_STEPS_MIN = [10, 20, 30, 40]
+
+/** The longest non-stop run since a return against the next step above it; goal null past the last step, null before a minute of it. */
+export function returnStep(progress: { longestSec: number; ongoing: boolean } | null): { minutes: number; goal: number | null } | null {
+  if (!progress?.ongoing) return null
+  const minutes = Math.floor(progress.longestSec / 60)
+  if (minutes < 1) return null
+  return { minutes, goal: RETURN_STEPS_MIN.find((step) => step > minutes) ?? null }
 }

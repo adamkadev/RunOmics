@@ -1,5 +1,4 @@
 import { cardClass } from '@/components/ui/Card'
-import { Unit } from '@/components/ui/Stat'
 import { formatDuration, formatNumber } from '@/lib/formatters'
 import type { AthleteProfile } from '@/infrastructure/repositories/JsonAthleteRepository'
 import type { AthletePageView } from './athleteView'
@@ -48,25 +47,18 @@ export function AthleteStats({ athlete }: { athlete: AthletePageView }) {
   if (cells.length === 0) return null
 
   return (
-    <section className={cardClass({ padding: 'none', overflow: true, className: 'grid grid-cols-6 rounded-[18px]' })} data-testid="athlete-stats">
+    <section className={cardClass({ padding: 'none', className: 'grid grid-cols-6 px-4 pb-2 pt-1' })} data-testid="athlete-stats">
       {cells.map((cell, i) => (
         <div
           key={cell.label}
           data-testid="athlete-stat"
-          className={cn(
-            'flex min-w-0 flex-col gap-1 px-4 py-3.5',
-            i % 3 > 0 && 'border-l border-border',
-            i >= 3 && 'border-t border-border',
-            SPAN[rowSize(i, cells.length)],
-          )}
+          className={cn('flex min-w-0 flex-col pb-0.5 pt-2.5', i >= 3 && 'border-t border-border', SPAN[rowSize(i, cells.length)])}
         >
-          <div className="truncate text-xs text-muted-foreground">
-            {cell.label}
-          </div>
+          <div className="truncate text-xs text-muted-foreground">{cell.label}</div>
           {/* The unit wraps under the number rather than be cut: "km/h" fills a third of a 393 pt screen. */}
-          <div className="break-words text-[22px] font-semibold leading-tight tabular-nums text-foreground">
+          <div className="break-words text-[20px] font-bold leading-tight tabular-nums text-foreground">
             {cell.value}
-            {cell.unit && <Unit>{cell.unit}</Unit>}
+            {cell.unit && <span className="ml-1 text-xs font-medium text-muted-foreground">{cell.unit}</span>}
           </div>
         </div>
       ))}

@@ -16,11 +16,12 @@ export function GlowRow({ className }: { className?: string }) {
   return (
     <div className={className} data-testid="glow-row">
       <div className="min-w-0">
-        <p className="text-[17px] tracking-[-0.027rem] text-foreground">{a.glowLabel}</p>
-        <p className="mt-0.5 text-[13px] leading-[18px] text-muted-foreground" data-testid="glow-hint">
-          {a.glowHint}
-          {reduced && a.reducedTransparencyNote}
-        </p>
+        <p className="text-foreground">{a.glowLabel}</p>
+        {reduced && (
+          <p className="mt-0.5 text-[12px] leading-4 text-muted-foreground" data-testid="glow-hint">
+            {a.reducedTransparencyNote}
+          </p>
+        )}
       </div>
       <Toggle checked={on} onChange={setGlow} label={a.glowLabel} />
     </div>

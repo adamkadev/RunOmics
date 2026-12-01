@@ -67,6 +67,7 @@ export function spanOfWeek(spans: PhaseSpan[], monday: string): PhaseSpan | null
 
 export interface PhaseWeek {
   span: PhaseSpan
+  /** 0 for a block's lead-in: the part week before its first Monday. */
   week: number
   total: number
 }
@@ -77,6 +78,42 @@ export function phaseWeek(spans: PhaseSpan[], monday: string): PhaseWeek | null 
   const total = spanWeeks(span)
   const week = Math.floor(daysBetween(mondayOf(span.startDate), monday) / 7) + 1
   return { span, week: Math.min(Math.max(week, 1), total), total }
+}
+
+/**
+ * General preparation runs block after block, so its week is counted inside the block the coach named. A block
+ * started midweek opens with a lead-in at week 1's volume; its weeks count from the first Monday, as its targets do.
+ */
+export function generalBlockWeek(phase: PhaseWeek | null, block: { startDate: string; endDate: string }, monday: string): PhaseWeek | null {
+  if (phase?.span.key !== 'general') return phase
+  const leadInMonday = mondayOf(block.startDate)
+  const firstMonday = leadInMonday === block.startDate ? leadInMonday : isoDate(addDays(new Date(`${leadInMonday}T00:00:00`), 7))
+  if (firstMonday > block.endDate) return phaseWeek([{ ...phase.span, startDate: leadInMonday, endDate: block.endDate }], monday) ?? phase
+  const span = { ...phase.span, startDate: firstMonday, endDate: block.endDate }
+  const total = spanWeeks(span)
+  if (monday === leadInMonday && leadInMonday !== firstMonday) return { span, week: 0, total }
+  return phaseWeek([span], monday) ?? phase
+}
+
+/** The block a week belongs to: one starting midweek takes the week as its lead-in. */
+export function blockOfWeek<B extends { startDate: string; endDate: string }>(blocks: readonly B[], monday: string): B | null {
+  const sunday = isoDate(addDays(new Date(`${monday}T00:00:00`), 6))
+  const covering = blocks.filter((block) => block.startDate <= sunday && monday <= block.endDate)
+  return covering.reduce<B | null>((latest, block) => (!latest || block.startDate > latest.startDate ? block : latest), null)
+}
+
+/** Today's place in a phase: 0 before its first week, past the last one once it is over. */
+export function progressWeek(span: Pick<PhaseSpan, 'startDate' | 'endDate'>, total: number, today: string): number {
+  if (today > span.endDate) return total + 1
+  const monday = mondayOf(today)
+  return monday < mondayOf(span.startDate) ? 0 : Math.floor(daysBetween(mondayOf(span.startDate), monday) / 7) + 1
+}
+
+/** How full a block bar's segment is: whole weeks done, today's week by the days reached, Sunday full. */
+export function segmentFill(index: number, progress: number, today: string): number {
+  if (index < progress - 1) return 1
+  if (index > progress - 1) return 0
+  return (daysBetween(mondayOf(today), today) + 1) / 7
 }
 
 export function raceCountdown(race: PlanRace, today: string): string | null {

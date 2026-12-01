@@ -12,13 +12,17 @@ import type { QualifiedEffort } from '@/application/usecases/GetRecords'
 import { formatDate, formatDistance, formatDuration, formatPace, formatWeekday } from '@/lib/formatters'
 import { cn } from '@/lib/utils'
 import { t } from '@/i18n'
-import { activityTitle, sessionLabel } from '@/lib/activityTitle'
+import { activityTitle, isWatchName, sessionLabel } from '@/lib/activityTitle'
+import { isLongSession } from '@/domain/activity/longRun'
+import { kindLabel, kindOf } from '@/components/plan/sessionKind'
 
 interface Props {
   activity: ActivitySummary
   qualifiedEfforts?: QualifiedEffort[]
   /** Its session's type where it is not the watch's; else the run's. */
   type?: ActivityType
+  /** Its session's name, where the coach set one. */
+  name?: string
   /**
    * `card`: a row of a list card. `inset`: a row in a week card, under its
    * month's heading, so its date leaves the month out.
@@ -36,9 +40,17 @@ export function thumbRowMeta(a: Pick<ActivitySummary, 'date' | 'durationSeconds'
     .join(' · ')
 }
 
-export function ActivityThumbRow({ activity: a, qualifiedEfforts = [], type = a.type, variant = 'card' }: Props) {
-  // The session as its set ("3 × 8′ @ 4:25"), not its type: the type is the dot beside the meta.
-  const title = sessionLabel(activityTitle(a))
+/** A watch-named run by Plan's word for it, its strides counted as Plan writes them: "Easy + 6 strides". */
+function watchRunTitle(a: ActivitySummary, type: ActivityType): string {
+  const kind = kindOf(type, isLongSession(a))
+  const label = kindLabel(type, kind)
+  return a.strides && kind === 'easy' ? t.activities.withStrides(label, a.strides) : label
+}
+
+export function ActivityThumbRow({ activity: a, qualifiedEfforts = [], type = a.type, name, variant = 'card' }: Props) {
+  // The session as its set ("3 × 8′ @ 4:25"), not its type: the type is the dot beside the meta. A watch's
+  // default name gives way to the word Plan uses for the session.
+  const title = name ?? (isWatchName(a.description) ? watchRunTitle(a, type) : sessionLabel(activityTitle(a)))
   const meta = thumbRowMeta(a, variant)
   const inset = variant === 'inset'
   const router = useRouter()
@@ -67,7 +79,7 @@ export function ActivityThumbRow({ activity: a, qualifiedEfforts = [], type = a.
           <span
             className={cn(
               'min-w-0 font-semibold leading-tight text-foreground',
-              inset ? 'truncate text-headline' : 'line-clamp-2 break-words text-sm text-pretty',
+              inset ? 'line-clamp-2 break-words text-[15px] text-pretty' : 'line-clamp-2 break-words text-sm text-pretty',
             )}
           >
             {/* The dot is the type on screen; VoiceOver reads it here. */}
@@ -78,15 +90,15 @@ export function ActivityThumbRow({ activity: a, qualifiedEfforts = [], type = a.
         </span>
         <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
           <TypeDot type={type} size={6} />
-          <span className={cn('min-w-0', inset ? 'truncate text-[13px]' : 'break-words text-pretty')}>{meta}</span>
+          <span className={cn('min-w-0', inset ? 'truncate' : 'break-words text-pretty')}>{meta}</span>
         </span>
       </span>
       <span className="flex shrink-0 flex-col items-end gap-0.75">
-        <span className={cn('font-semibold leading-tight text-foreground', inset ? 'text-headline' : 'text-[15px]')}>
+        <span className={cn('leading-tight text-foreground', inset ? 'text-[15px] font-bold' : 'text-[15px] font-semibold')}>
           {formatDistance(a.distanceKm)}
           <Unit>{t.units.km}</Unit>
         </span>
-        {a.paceSecPerKm !== null && <span className={cn('text-muted-foreground', inset ? 'text-[13px]' : 'text-xs')}>{formatPace(a.paceSecPerKm)}</span>}
+        {a.paceSecPerKm !== null && <span className="text-xs font-medium text-muted-foreground">{formatPace(a.paceSecPerKm)}</span>}
       </span>
     </Link>
   )

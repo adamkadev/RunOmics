@@ -4,10 +4,12 @@ import { useState } from 'react'
 import { ChevronRight } from 'lucide-react'
 import { cardClass } from '@/components/ui/Card'
 import { SegmentedTabs, useSegmentedTabs } from '@/components/ui/SegmentedTabs'
-import { MINUS, formatDuration, formatClock, formatKm } from '@/lib/formatters'
+import { MINUS, formatDistance, formatDuration, formatClock, formatKm } from '@/lib/formatters'
 import { cn } from '@/lib/utils'
 import { t } from '@/i18n'
+import { intendedType } from '@/lib/activityTitle'
 import type { ActivitySplit, SplitLap } from '@/domain/activity/types'
+import type { NumberRange } from '@/domain/coaching/types'
 import type { ActivityDetailView } from './activityViews'
 import { EVEN_SPLIT_SEC, halfSplitSec, kmElevationDeltas, kmSplitsOf, type KmSplit } from '@/domain/activity/kmSplits'
 import { cleanStream } from '@/domain/activity/cleanStream'
@@ -22,17 +24,17 @@ import { IntervalSet } from './IntervalSet'
  */
 const TYPE_COLORS: Record<string, string> = {
   interval_warmup:   'text-subtle',
-  interval_active:   'text-accent-text',
+  interval_active:   'text-[var(--zone-4-text)]',
   interval_rest:     'text-blue-600 dark:text-blue-400',
   interval_recovery: 'text-blue-600 dark:text-blue-400',
   interval_cooldown: 'text-subtle',
-  lap:               'text-accent-text',
+  lap:               'text-foreground',
 }
 
 const NUMBERED_TYPES = new Set(['interval_active', 'lap'])
 
-const ROW_NO_HR = 'grid w-full items-center gap-x-1.5 grid-cols-[1.1rem_1fr_3rem_2.5rem_2.75rem]'
-const ROW_HR = 'grid w-full items-center gap-x-1.5 grid-cols-[1.1rem_1fr_3rem_2.5rem_2.75rem_1.75rem]'
+const ROW_NO_HR = 'grid w-full items-center gap-x-1.5 grid-cols-[1.1rem_1fr_3rem_2.5rem_3.25rem]'
+const ROW_HR = 'grid w-full items-center gap-x-1.5 grid-cols-[1.1rem_1fr_3rem_2.5rem_3.25rem_1.75rem]'
 
 /**
  * The share of the run a single lap must cover to be the whole run: a session
@@ -55,6 +57,9 @@ const PER_KM_ROW_NO_HR = 'grid w-full items-center gap-x-2 grid-cols-[30px_44px_
 
 interface Props {
   activity: ActivityDetailView
+  plannedRepPace?: NumberRange | null
+  /** Overview's rep table already grades the reps, so the laps stay plain rows here. */
+  repsOnOverview?: boolean
 }
 
 function signed(delta: number): string {
@@ -123,14 +128,14 @@ function PerKmRows({ activity, splits }: { activity: ActivityDetailView; splits:
             <span className="tabular-nums text-muted-foreground">
               {split.distanceKm < 1 ? formatKm(split.distanceKm, 1) : split.km}
             </span>
-            <span className={cn('font-mono font-medium tabular-nums', best ? 'text-accent-text' : 'text-foreground')}>
+            <span className={cn('font-mono font-medium tabular-nums', best ? 'font-semibold text-foreground' : 'text-foreground')}>
               {formatClock(split.paceSecPerKm)}
             </span>
             <span className="block h-2 overflow-hidden rounded-full bg-[var(--track)]" aria-hidden="true">
               <span
                 className="block h-full rounded-full"
                 data-testid="km-bar"
-                style={{ width: `${width(paces[i]!)}%`, background: best ? 'var(--accent)' : 'var(--line-2)' }}
+                style={{ width: `${width(paces[i]!)}%`, background: best ? 'var(--data-done)' : 'var(--line-2)' }}
               />
             </span>
             <span className="text-right tabular-nums text-muted-foreground" data-testid="km-elev">
@@ -150,7 +155,7 @@ function PerKmRows({ activity, splits }: { activity: ActivityDetailView; splits:
             {fastest && (
               <>
                 {sp.fastest}{' '}
-                <b className="font-semibold text-accent-text">{sp.fastestKm(fastest.km, formatClock(fastest.paceSecPerKm))}</b>
+                <b className="font-semibold text-foreground">{sp.fastestKm(fastest.km, formatClock(fastest.paceSecPerKm))}</b>
               </>
             )}
           </span>
@@ -211,7 +216,19 @@ function WholeRunLap({
   )
 }
 
-function LapTable({ splits, bare = false }: { splits: ActivitySplit[]; bare?: boolean }) {
+/** `total` is the run's own, pace included: summed laps read 58:04 under a 58:03 header, and 4:59 under 5:00. */
+function LapTable({
+  splits,
+  bare = false,
+  total,
+  workLabel,
+}: {
+  splits: ActivitySplit[]
+  bare?: boolean
+  total?: { durationSec: number; distanceKm: number; paceSecPerKm?: number | null }
+  /** The run's own type for its lone work block, which is not an interval. */
+  workLabel?: string
+}) {
   const [expanded, setExpanded] = useState<Set<number>>(new Set())
   const showHr = splits.some((s) => s.avgHr !== null)
   const rowCls = showHr ? ROW_HR : ROW_NO_HR
@@ -225,8 +242,8 @@ function LapTable({ splits, bare = false }: { splits: ActivitySplit[]; bare?: bo
     })
   }
 
-  const totalDurationSec = splits.reduce((s, sp) => s + sp.durationSec, 0)
-  const totalDistanceM = splits.reduce((s, sp) => s + sp.distanceM, 0)
+  const totalDurationSec = total?.durationSec ?? splits.reduce((s, sp) => s + sp.durationSec, 0)
+  const totalDistanceM = total ? total.distanceKm * 1000 : splits.reduce((s, sp) => s + sp.distanceM, 0)
   const totalAvgSpeedMs = totalDistanceM > 0 ? totalDistanceM / totalDurationSec : 0
   const totalAvgHr = showHr
     ? Math.round(splits.filter((s) => s.avgHr).reduce((s, sp) => s + (sp.avgHr ?? 0) * sp.durationSec, 0) / totalDurationSec)
@@ -255,8 +272,9 @@ function LapTable({ splits, bare = false }: { splits: ActivitySplit[]; bare?: bo
           return splits.map((split: ActivitySplit, i: number) => {
             const isNumbered = NUMBERED_TYPES.has(split.type)
             if (isNumbered) splitNum++
-            const typeLabel = t.activity.splits.intervalTypes[split.type] ?? split.type
-            const typeColor = TYPE_COLORS[split.type] ?? 'text-foreground'
+            const loneWork = workLabel !== undefined && split.type === 'interval_active'
+            const typeLabel = loneWork ? workLabel : (t.activity.splits.intervalTypes[split.type] ?? split.type)
+            const typeColor = loneWork ? 'text-foreground' : (TYPE_COLORS[split.type] ?? 'text-foreground')
             const hasSubLaps = isNumbered && split.laps.length >= 2
             const isOpen = expanded.has(i)
 
@@ -314,8 +332,8 @@ function LapTable({ splits, bare = false }: { splits: ActivitySplit[]; bare?: bo
           <span className="text-xs text-subtle">--</span>
           <span className="text-xs font-semibold text-foreground">{t.activity.splits.cols.total}</span>
           <span className="text-xs font-semibold tabular-nums">{formatDuration(totalDurationSec)}</span>
-          <span className="text-xs font-semibold tabular-nums">{distStr(totalDistanceM)}</span>
-          <span className="text-xs font-semibold tabular-nums">{paceStr(totalAvgSpeedMs)}</span>
+          <span className="text-xs font-semibold tabular-nums">{total ? formatDistance(total.distanceKm) : distStr(totalDistanceM)}</span>
+          <span className="text-xs font-semibold tabular-nums">{total?.paceSecPerKm ? formatClock(Math.round(total.paceSecPerKm)) : paceStr(totalAvgSpeedMs)}</span>
           {showHr && <span className="text-xs font-semibold tabular-nums">{totalAvgHr ?? '-'}</span>}
         </div>
       </div>
@@ -323,19 +341,20 @@ function LapTable({ splits, bare = false }: { splits: ActivitySplit[]; bare?: bo
   )
 }
 
-export function KmSplits({ activity }: Props) {
+export function KmSplits({ activity, plannedRepPace = null, repsOnOverview = false }: Props) {
   const splits = activity.splits
   const [view, setView] = useState<View>(splits && isStructured(splits) ? 'laps' : 'km')
   const viewTabs = useSegmentedTabs<View>({ ids: VIEWS, value: view, onChange: setView })
 
   if (!splits || splits.length === 0) return null
 
-  const set = repSet(splits)
+  const set = repsOnOverview ? null : repSet(splits, plannedRepPace)
   const lapsOnly = splits.every((s) => s.type === 'lap')
-  // One lap or one interval is the whole run: its auto laps are its laps,
-  // and what its kilometres are read from.
-  const laps: ActivitySplit[] =
-    splits.length > 1 ? splits : (splits[0]?.laps ?? []).map((lap) => ({ type: 'lap', ...lap, laps: [] }))
+  // An interval the watch auto-lapped inside (a workout's 8 km step, or the
+  // whole run) gives its auto laps, kept for the kilometres they are; the
+  // rest are laps in their own right.
+  const laps: ActivitySplit[] = splits.flatMap((split) =>
+    split.laps.length > 1 ? split.laps.map((lap) => ({ type: 'lap' as const, ...lap, laps: [] })) : [split])
   const perKm = kmSplitsOf({
     laps,
     distanceKm: activity.distanceKm,
@@ -350,12 +369,13 @@ export function KmSplits({ activity }: Props) {
   const lapRows = lapsOnly ? laps : splits
   const hasLaps = set !== null || lapRows.length > 1 || (lapRows[0]?.laps.length ?? 0) > 1
   const wholeRun = set === null && lapRows.length === 1 ? lapRows[0]! : null
+  const workLabel = splits.filter((s) => s.type === 'interval_active').length === 1 ? t.activityTypes[intendedType(activity)] : undefined
   const lapsView = set ? (
     <IntervalSet set={set} bare={hasKm} />
   ) : wholeRun ? (
     <WholeRunLap split={wholeRun} activityDistanceKm={activity.distanceKm} bare={hasKm} onKmSplits={hasKm ? () => setView('km') : undefined} />
   ) : (
-    <LapTable splits={lapRows.length > 1 ? lapRows : splits} bare={hasKm} />
+    <LapTable splits={lapRows.length > 1 ? lapRows : splits} bare={hasKm} workLabel={workLabel} total={activity.distanceKm > 0 && activity.durationSeconds > 0 ? { durationSec: activity.durationSeconds, distanceKm: activity.distanceKm, paceSecPerKm: activity.paceSecPerKm } : undefined} />
   )
 
   if (!hasKm) return lapsView
@@ -365,7 +385,7 @@ export function KmSplits({ activity }: Props) {
   return (
     <section className={cardClass({ className: 'flex flex-col gap-3' })} data-testid="splits">
       <div className="flex min-h-[30px] items-center justify-between gap-3">
-        <h3 className="text-[17px] font-semibold text-foreground">{t.activity.tabs.intervals}</h3>
+        <h3 className="text-headline text-foreground">{t.activity.tabs.intervals}</h3>
         {hasLaps && (
           <SegmentedTabs
             tabs={viewTabs}

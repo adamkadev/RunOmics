@@ -40,24 +40,29 @@ describe('PlanClient week/month switching', () => {
     window.history.replaceState(null, '', '/')
   })
 
-  it('opens on the week view', () => {
+  const calendar = () => screen.getByTestId('plan-calendar')
+
+  it('opens on the week view, its calendar button offering the month', () => {
     renderPlan()
 
-    expect(screen.getByRole('tab', { name: t.plan.switcher.week }).getAttribute('aria-selected')).toBe('true')
-    expect(screen.getByRole('tab', { name: t.plan.switcher.month }).getAttribute('aria-selected')).toBe('false')
+    expect(calendar().getAttribute('aria-label')).toBe(t.plan.agenda.monthView)
+    expect(calendar().getAttribute('aria-pressed')).toBe('false')
+    expect(screen.getByTestId('week-agenda')).toBeInTheDocument()
+    expect(screen.queryByRole('tab')).toBeNull()
   })
 
-  it('switches to the month view and back, keeping the view in the URL', async () => {
+  it('switches to the month view and back with the same button, keeping the view in the URL', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
     renderPlan()
 
-    await user.click(screen.getByRole('tab', { name: t.plan.switcher.month }))
-    expect(screen.getByRole('tab', { name: t.plan.switcher.month }).getAttribute('aria-selected')).toBe('true')
+    await user.click(calendar())
+    expect(calendar().getAttribute('aria-pressed')).toBe('true')
+    expect(calendar().getAttribute('aria-label')).toBe(t.plan.agenda.weekView)
     expect(window.location.search).toBe('?view=month')
-    expect(screen.queryByTestId('day-selector')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('week-agenda')).not.toBeInTheDocument()
 
-    await user.click(screen.getByRole('tab', { name: t.plan.switcher.week }))
-    expect(screen.getByTestId('day-selector')).toBeInTheDocument()
+    await user.click(calendar())
+    expect(screen.getByTestId('week-agenda')).toBeInTheDocument()
     expect(window.location.search).toBe('')
   })
 
@@ -65,11 +70,21 @@ describe('PlanClient week/month switching', () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
     renderPlan(buildCoachingOverview(plan(), [], [], '2026-09-09'))
 
-    await user.click(screen.getByRole('tab', { name: t.plan.switcher.month }))
-    expect(screen.getByRole('tab', { name: t.plan.switcher.month }).getAttribute('aria-selected')).toBe('true')
+    await user.click(calendar())
+    expect(screen.getByTestId('month-grid')).toBeInTheDocument()
 
-    await user.click(screen.getByRole('tab', { name: t.plan.switcher.week }))
-    expect(screen.getByTestId('day-selector')).toBeInTheDocument()
+    await user.click(calendar())
+    expect(screen.getByTestId('week-agenda')).toBeInTheDocument()
+  })
+
+  it('opens a week from its row in the month', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    window.history.replaceState(null, '', '/plan?view=month')
+    renderPlan()
+
+    await user.click(screen.getAllByTestId('month-week')[3]!)
+    expect(screen.getByTestId('week-agenda')).toBeInTheDocument()
+    expect(window.location.search).toBe('?date=2026-09-21')
   })
 
   it('carries no subtitle under the title', () => {
@@ -97,31 +112,20 @@ describe('PlanClient selected day', () => {
     window.history.replaceState(null, '', '/')
   })
 
-  it('opens on the day the URL names', () => {
+  it('opens on the week of the day the URL names', () => {
     window.history.replaceState(null, '', '/plan?date=2026-09-17')
     renderPlan()
 
-    expect(screen.getByRole('heading', { name: formatDateRange('2026-09-14', '2026-09-20') })).toBeInTheDocument()
-    expect(screen.getByTestId('day-2026-09-17').getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByText(formatDateRange('2026-09-14', '2026-09-20'))).toBeInTheDocument()
+    expect(screen.getByTestId('day-2026-09-17')).toBeInTheDocument()
   })
 
   it('opens the month the URL asks for', () => {
     window.history.replaceState(null, '', '/plan?view=month&date=2026-10-21')
     renderPlan()
 
-    expect(screen.getByRole('tab', { name: t.plan.switcher.month }).getAttribute('aria-selected')).toBe('true')
+    expect(screen.getByTestId('plan-calendar').getAttribute('aria-pressed')).toBe('true')
     expect(screen.getByText(formatDate('2026-10-01', { precision: 'month', style: 'full', year: 'always' }))).toBeInTheDocument()
-  })
-
-  it('writes the selected day to the URL, and today as no date at all', async () => {
-    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
-    window.history.replaceState(null, '', '/plan')
-    renderPlan()
-
-    await user.click(screen.getByTestId('day-2026-09-11'))
-    expect(window.location.search).toBe('?date=2026-09-11')
-    await user.click(screen.getByTestId('day-2026-09-09'))
-    expect(window.location.search).toBe('')
   })
 
   it('pages a week at a time, landing on today in its own week', async () => {
@@ -131,7 +135,28 @@ describe('PlanClient selected day', () => {
 
     await user.click(screen.getByRole('button', { name: t.plan.nextPeriod }))
     expect(window.location.search).toBe('')
-    expect(screen.getByTestId('day-2026-09-09').getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByTestId('day-2026-09-09').dataset.today).toBe('true')
+  })
+
+  it('stops paging forward past the plan, even from a week already ahead', () => {
+    window.history.replaceState(null, '', '/plan?date=2026-12-30')
+    renderPlan()
+
+    expect(screen.getByRole('button', { name: t.plan.nextPeriod })).toBeDisabled()
+  })
+
+  it('names a week across New Year without its years', () => {
+    window.history.replaceState(null, '', '/plan?date=2026-12-30')
+    renderPlan()
+
+    expect(screen.getByText(formatDateRange('2026-12-28', '2027-01-03', { year: 'never' }))).toBeInTheDocument()
+  })
+
+  it('pages forward from a past week with no plan at all', () => {
+    window.history.replaceState(null, '', '/plan?date=2026-08-12')
+    renderPlan()
+
+    expect(screen.getByRole('button', { name: t.plan.nextPeriod })).not.toBeDisabled()
   })
 
   it('ignores a date that is no day', () => {
@@ -181,15 +206,12 @@ describe('PlanClient on a linked day', () => {
     window.history.replaceState(null, '', '/')
   })
 
-  it('opens the week view on ?date=, with that day selected', () => {
+  it('opens the week view on ?date=', () => {
     window.history.replaceState(null, '', '/plan?date=2026-09-17')
     const { container } = renderPlan()
 
-    expect(screen.getByRole('tab', { name: t.plan.switcher.week }).getAttribute('aria-selected')).toBe('true')
+    expect(screen.getByTestId('plan-calendar').getAttribute('aria-pressed')).toBe('false')
     expect(container.textContent).toContain(formatDateRange('2026-09-14', '2026-09-20'))
-    // Thursday, the fourth day of the week, is the one selected.
-    const days = [...container.querySelectorAll('button[aria-pressed]')]
-    expect(days.map((day) => day.getAttribute('aria-pressed'))).toEqual(['false', 'false', 'false', 'true', 'false', 'false', 'false'])
   })
 
   it('ignores a date it cannot read', () => {

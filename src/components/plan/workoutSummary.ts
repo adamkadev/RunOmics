@@ -1,3 +1,4 @@
+import { displayName } from './sessionTitle'
 import type { WorkoutStep } from '@/domain/activity/types'
 import type { PlanWorkoutView } from './planWorkoutView'
 import { formatClock } from '@/lib/formatters'
@@ -15,7 +16,7 @@ export interface WorkoutSummary {
 
 // A block this many times the others' average is the easy body, not a work interval.
 const BODY_RATIO = 3
-const STRIDE_MAX_SECONDS = 60
+export const STRIDE_MAX_SECONDS = 60
 
 export function stepSeconds(step: WorkoutStep): number {
   return step.seconds ?? step.minutes * 60
@@ -77,8 +78,8 @@ export function workoutSummary(
   }
 
   return {
-    title,
-    shortTitle: view.shortName ?? title,
+    title: displayName(title),
+    shortTitle: displayName(strides && view.shortName ? countStrides(view.shortName, reps.length) : (view.shortName ?? title)),
     durationSeconds: view.duration?.seconds ?? null,
     distanceM: view.distanceM,
     paces,
@@ -88,8 +89,13 @@ export function workoutSummary(
 
 export function paceLabel({ kind, pace }: WorkoutSummary['paces'][number]): string {
   const s = t.plan.session
-  const range = `${formatClock(pace[0])}–${formatClock(pace[1])}`
-  if (kind === 'strides') return s.stridesPace(formatClock(pace[0]))
+  const range = `${formatClock(pace[0])}–${formatClock(pace[1])} ${t.units.perKm}`
+  if (kind === 'strides') return s.stridesPace(`${formatClock(pace[0])} ${t.units.perKm}`)
   if (kind === 'easy') return s.easyPace(range)
   return s.targetPace(range)
+}
+
+/** A short name's "+ strides" with how many, as the full name writes them: "Easy + 6 strides". */
+function countStrides(shortName: string, count: number): string {
+  return shortName.replace(/\+\s*(strides|accélérations)\b/i, (_, word: string) => `+ ${count} ${word}`)
 }

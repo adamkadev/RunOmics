@@ -164,11 +164,12 @@ export function ActivityNotes({ activityId }: { activityId: string }) {
         onClick={() => (hasNote ? setExpanded((v) => !v) : setOpen(true))}
         aria-expanded={hasNote ? expanded : undefined}
         aria-haspopup={hasNote ? undefined : 'dialog'}
+        aria-label={hasNote ? undefined : r.add}
         data-testid="note-row"
         className={cn(RUN_CHIP_CLASS, !hasNote && 'font-medium text-accent-text')}
       >
         <Pencil size={12} strokeWidth={2} aria-hidden="true" />
-        {hasNote ? r.label : r.add}
+        {r.label}
       </button>
 
       {hasNote && expanded && (

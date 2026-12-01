@@ -1,4 +1,3 @@
-import { nearAvoidCircle, type AvoidCircle } from './avoidSpots'
 import type { AreaIndex } from './coverage'
 import { cellIndices, projectX, projectY, unproject } from './grid'
 
@@ -9,11 +8,19 @@ type Point = [number, number]
 export const HOME_GUARD_M = 600
 /** A run on streets is about this much longer than the straight lines between its points. */
 export const STREET_DETOUR = 1.3
+/** A chain of close vias zig-zags through blocks and snaps to streets off each cell's centre: a 9 km ask ran 15.5. */
+export const SWEEP_DETOUR = 1.8
 const DRAWS = 96
 /** Two legs closer than this in bearing make an out-and-back. */
 const MIN_SPREAD_RAD = Math.PI / 6
 const OUT_AND_BACK_COST = 0.5
 const OUTSIDE_UNIT_COST = 0.1
+/** ORS takes up to 50 points a request; a loop through more than this reads as a zig-zag anyway. */
+const MAX_VIAS = 16
+/** Streets within this of a via are run on the way to it. */
+const VIA_SPACING_M = 300
+/** The nearest new streets a seed may open on. */
+const OPENING_CHOICES = 3
 
 export interface RoutePlanRequest {
   unitId: string
@@ -22,12 +29,13 @@ export interface RoutePlanRequest {
   home: LonLat | null
   distanceM: number
   seeds: number[]
-  /** No via is picked inside one or by its edge. */
-  avoid?: readonly AvoidCircle[]
 }
 
-/** `vias[k]` is for `seeds[k]`; an empty list asks for a plain round trip from the origin. */
-export type RoutePlan = { kind: 'tour'; vias: LonLat[][] } | { kind: 'tooFar'; minKm: number }
+/**
+ * `vias[k]` is for `seeds[k]`; an empty list asks for a plain round trip from the origin. A sweep's chain runs past the
+ * distance and `firsts[k]` of its vias are asked for first: the rest lengthen a loop the streets made short.
+ */
+export type RoutePlan = { kind: 'tour'; vias: LonLat[][]; firsts?: number[] } | { kind: 'tooFar'; minKm: number }
 
 interface Cell {
   key: number
@@ -74,20 +82,21 @@ export function planRoute(index: AreaIndex, visited: ReadonlySet<number>, reques
 
   const departure = xy(request.origin)
   const home = request.home ? xy(request.home) : null
-  const avoid = request.avoid ?? []
-  const allowed = (cell: Cell) => (!home || dist(cell.at, home) >= HOME_GUARD_M) && !nearAvoidCircle(toLonLat(cell.at), avoid)
+  // Ground already run near home is passed on the way out anyway; a street never run there is the point of the loop.
+  const allowed = (cell: Cell) => !home || dist(cell.at, home) >= HOME_GUARD_M || !visited.has(cell.key)
   const inUnit = [...unit.runnable].map(cellAt).filter(allowed)
   if (inUnit.length === 0) return { kind: 'tour', vias: request.seeds.map(() => []) }
 
-  const perimeter = request.distanceM / STREET_DETOUR
-  const nearest = Math.min(...inUnit.map((cell) => dist(departure, cell.at)))
+  const fresh = inUnit.filter((cell) => !visited.has(cell.key))
+  const detour = fresh.length > 0 ? SWEEP_DETOUR : STREET_DETOUR
+  const perimeter = request.distanceM / detour
+  const reachable = fresh.length > 0 ? fresh : inUnit
+  const nearest = Math.min(...reachable.map((cell) => dist(departure, cell.at)))
   if (2 * nearest > perimeter) {
-    return { kind: 'tooFar', minKm: Math.ceil(((2 * nearest + 2 * proj.cellM) * STREET_DETOUR) / 500) / 2 }
+    return { kind: 'tooFar', minKm: Math.ceil(((2 * nearest + 2 * proj.cellM) * detour) / 500) / 2 }
   }
 
-  const fresh = inUnit.filter((cell) => !visited.has(cell.key))
-  const unitPool = fresh.length >= 2 ? fresh : inUnit
-  // A quartier too small for the distance stretches the loop through new ground around it.
+  // New ground around the quartier, for a loop longer than what is left in it.
   const around: Cell[] = []
   for (const [key, owner] of index.runnableUnit) {
     if (owner === unitIdx || visited.has(key)) continue
@@ -95,23 +104,73 @@ export function planRoute(index: AreaIndex, visited: ReadonlySet<number>, reques
     if (dist(departure, cell.at) <= perimeter / 2 && allowed(cell)) around.push(cell)
   }
 
-  const vias = request.seeds.map((seed): LonLat[] => {
-    const next = random(seed)
-    const pick = <T>(list: readonly T[]): T => list[Math.floor(next() * list.length)]!
-    let best: [Cell, Cell] | null = null
-    let bestCost = Infinity
-    for (let k = 0; k < DRAWS; k++) {
-      const a = pick(unitPool)
-      const outside = around.length > 0 && next() < 0.5
-      const b = outside ? pick(around) : pick(unitPool)
-      if (a.key === b.key) continue
-      const cost = tourCost(departure, a.at, b.at, perimeter, proj.cellM) + (outside ? OUTSIDE_UNIT_COST : 0)
-      if (cost < bestCost) {
-        bestCost = cost
-        best = [a, b]
-      }
+  if (fresh.length === 0) {
+    const vias = request.seeds.map((seed) => twoVias(departure, inUnit, around, perimeter, proj.cellM, random(seed)).map((cell) => toLonLat(cell.at)))
+    return { kind: 'tour', vias }
+  }
+  const reach = request.distanceM / STREET_DETOUR
+  const chains = request.seeds.map((seed) => sweep(departure, fresh, around, perimeter, reach, random(seed)))
+  return { kind: 'tour', vias: chains.map((chain) => chain.map((cell) => toLonLat(cell.at))), firsts: chains.map((chain) => fitting(departure, chain, perimeter)) }
+}
+
+/** How many of the chain's vias a loop through them, back to the start, keeps within `perimeter`; at least one. */
+function fitting(departure: Point, chain: readonly Cell[], perimeter: number): number {
+  let length = 0
+  let at = departure
+  let count = 0
+  for (const cell of chain) {
+    length += dist(at, cell.at)
+    at = cell.at
+    if (length + dist(at, departure) > perimeter) break
+    count += 1
+  }
+  return Math.max(1, count)
+}
+
+/**
+ * Through the quartier's streets never run, nearest first, while the loop back still fits `reach`: two random
+ * points almost never pass the last scattered streets of a quartier. Its new ground first, then the new ground
+ * around it. Each seed opens on another of the nearest streets within `perimeter`, so a batch offers different loops.
+ */
+function sweep(departure: Point, fresh: readonly Cell[], around: readonly Cell[], perimeter: number, reach: number, next: () => number): Cell[] {
+  const chosen: Cell[] = []
+  let at = departure
+  let length = 0
+  for (const pool of [fresh, around]) {
+    let left = [...pool]
+    while (left.length > 0 && chosen.length < MAX_VIAS) {
+      left.sort((a, b) => dist(at, a.at) - dist(at, b.at))
+      const fits = (cell: Cell) => dist(at, cell.at) + dist(cell.at, departure) <= perimeter
+      const openers = chosen.length === 0 ? left.slice(0, OPENING_CHOICES).filter(fits) : []
+      const pick = openers.length > 0 ? openers[Math.floor(next() * openers.length)]! : left[0]!
+      const leg = dist(at, pick.at)
+      // Out of distance: the loop ends here, rather than skip to ground outside a quartier not yet done.
+      if (length + leg + dist(pick.at, departure) > reach) return chosen
+      chosen.push(pick)
+      length += leg
+      at = pick.at
+      // The street between two vias is run anyway: the cells it passes need no via of their own.
+      left = left.filter((cell) => cell !== pick && dist(cell.at, pick.at) > VIA_SPACING_M)
     }
-    return (best ?? [unitPool[0]!]).map((cell) => toLonLat(cell.at))
-  })
-  return { kind: 'tour', vias }
+  }
+  return chosen
+}
+
+/** A quartier run end to end: two points of it, or one of it and one of the new ground around, at the loop's size. */
+function twoVias(departure: Point, inUnit: readonly Cell[], around: readonly Cell[], perimeter: number, cellM: number, next: () => number): Cell[] {
+  const pick = <T>(list: readonly T[]): T => list[Math.floor(next() * list.length)]!
+  let best: [Cell, Cell] | null = null
+  let bestCost = Infinity
+  for (let k = 0; k < DRAWS; k++) {
+    const a = pick(inUnit)
+    const outside = around.length > 0 && next() < 0.5
+    const b = outside ? pick(around) : pick(inUnit)
+    if (a.key === b.key) continue
+    const cost = tourCost(departure, a.at, b.at, perimeter, cellM) + (outside ? OUTSIDE_UNIT_COST : 0)
+    if (cost < bestCost) {
+      bestCost = cost
+      best = [a, b]
+    }
+  }
+  return best ?? [inUnit[0]!]
 }

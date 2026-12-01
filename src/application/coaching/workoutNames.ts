@@ -4,7 +4,8 @@ import { segmentSeconds } from './intensity'
 import { segmentMeters, segments } from './volume'
 
 /**
- * A name is its type, then " · " and its structure ("Threshold · 3 × 8′ @ 4:25"), or the type alone.
+ * A name is its type, then " · " and its structure ("Threshold · 3 × 8′ @ 4:25"), an easy run " + " its strides
+ * ("Easy run + 6 strides"), or the type alone.
  * The app prints it as given and never reads a figure back out of it, so the rules are held here.
  */
 
@@ -66,7 +67,7 @@ function kilometres(value: string | undefined): number {
   return Number((value ?? '').replace(',', '.'))
 }
 
-/** A length outside the repetitions is a block's own: "54 min" in "Easy · 54 min + 6 strides". */
+/** A length outside the repetitions is a block's own: "54 min" in "Long run · 90 min + 6 strides". */
 function blockLengthProblem(name: string, blocks: WorkoutBlock[]): string | null {
   const work = blocks.filter((block): block is WorkoutSegment => block.kind !== 'repeat' && isWork(block))
   for (const [, times, minutes] of name.matchAll(MINUTES)) {
@@ -144,16 +145,28 @@ function titleProblem(workout: Named): string | null {
   const separators = name.split('·').length - 1
   if (separators > 1 || separators !== name.split(' · ').length - 1) return 'one " · ", a space either side, between the type and its structure'
   const firstDigit = name.search(/\d/)
-  if (!isRace(workout.type) && firstDigit !== -1 && (separators === 0 || firstDigit < name.indexOf(' · '))) {
-    return 'the type first, then " · " and the structure: "Threshold · 3 × 8′"'
+  // "Easy run + 6 strides": the type, then its extras after " + ", with no " · " between them.
+  const extrasAt = separators === 0 ? name.indexOf(' + ') : -1
+  const structureAt = separators > 0 ? name.indexOf(' · ') : extrasAt
+  if (!isRace(workout.type) && firstDigit !== -1 && (structureAt === -1 || firstDigit < structureAt)) {
+    return 'the type first, then " · " and the structure: "Threshold · 3 × 8′", or " + " and the strides: "Easy run + 6 strides"'
   }
   if (/\S×|×\S/.test(name)) return 'a space either side of ×: "3 × 8′"'
   const paces = [...name.matchAll(PACE)]
   if ((name.match(CLOCK) ?? []).length !== paces.length || (name.match(/@/g) ?? []).length !== paces.length) {
     return 'a repetition\'s length in minutes with ′ ("8′"), and a pace only after " @ " ("@ 4:25")'
   }
+  const figures = figuresProblem(workout)
+  if (figures) return figures
+  if (!isRace(workout.type) && statesTotal(name, workout.blocks)) {
+    return 'the total distance and duration are shown beside the name: leave them out of it'
+  }
+  return null
+}
 
-  // The name says what the blocks say, or it is a second plan.
+/** The name says what the blocks say, or it is a second plan. */
+function figuresProblem(workout: Named): string | null {
+  const name = workout.title
   const counts = new Set(repeats(workout.blocks).map((block) => block.repetitions))
   for (const [, reps] of name.matchAll(REPS)) {
     if (!counts.has(Number(reps))) return `"${reps} ×" is not a repetition count the blocks prescribe`
@@ -166,15 +179,10 @@ function titleProblem(workout: Named): string | null {
       return `"${rep}" is not the repetitions the blocks prescribe`
     }
   }
-  for (const [, minutes = '', seconds = ''] of paces) {
+  for (const [, minutes = '', seconds = ''] of name.matchAll(PACE)) {
     if (!prescribesPace(workout.blocks, clockSeconds(minutes, seconds))) return `@ ${minutes}:${seconds} is not a pace the blocks prescribe`
   }
-  const blockLength = blockLengthProblem(name, workout.blocks)
-  if (blockLength) return blockLength
-  if (!isRace(workout.type) && statesTotal(name, workout.blocks)) {
-    return 'the total distance and duration are shown beside the name: leave them out of it'
-  }
-  return null
+  return blockLengthProblem(name, workout.blocks)
 }
 
 function shortNameProblem(shortName: string, type: Named['type']): string | null {
@@ -205,8 +213,16 @@ function structureProblem(structure: WorkoutNameStructure, blocks: WorkoutBlock[
   return null
 }
 
-/** A title the live plan already held (`titleAsWritten`) is left as it was: past plans keep their names. */
-export function validateWorkoutName(workout: Named, label: string, { titleAsWritten = false }: { titleAsWritten?: boolean } = {}): void {
+/** A title the live plan already held (`titleAsWritten`) keeps its shape, but its figures must match blocks a change rewrote. */
+export function validateWorkoutName(
+  workout: Named,
+  label: string,
+  { titleAsWritten = false, blocksChanged = false }: { titleAsWritten?: boolean; blocksChanged?: boolean } = {},
+): void {
+  if (titleAsWritten && blocksChanged) {
+    const problem = figuresProblem(workout)
+    if (problem) throw new Error(`${label}.title "${workout.title}": ${problem}; rewrite the name with the blocks`)
+  }
   if (!titleAsWritten) {
     const problem = titleProblem(workout)
     if (problem) throw new Error(`${label}.title "${workout.title}": ${problem}`)

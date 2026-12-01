@@ -33,18 +33,17 @@ describe('ThisWeekCard (App Fixes 1a v2)', () => {
     vi.useRealTimers()
   })
 
-  it('scales km to the week\'s largest day, 92 px tall (Liquid Glass v3: a 120 pt area), never under 8', () => {
+  it('scales km to the week\'s largest day, 66 px tall, and draws nothing on a day without a run', () => {
     const bars = thisWeekBars(WEEK, TODAY, {})
     expect(bars.map((b) => b.day.state)).toEqual(['done', 'planned', 'planned', 'rest', 'rest', 'rest', 'planned'])
-    expect(bars[6]!.height).toBe(92)
-    expect(bars[3]!.height).toBe(3)
-    // A run day carries its run km above the bar, like a planned one.
+    expect(bars[6]!.height).toBe(66)
+    expect(bars[3]!.height).toBe(0)
     expect(bars[0]!.label).toBe('8')
     expect(bars[1]!.label).toBe('10')
   })
 
-  it('dashes the days to come, tints today, and reads the load in the header', () => {
-    render(<ThisWeekCard target={WEEK} today={TODAY} load={{ acute: 456, lo: 462, hi: 750, state: 'below', ratio: 0.79, estimated: false }} />)
+  it('dashes the days to come, tints today, and draws no key', () => {
+    render(<ThisWeekCard target={WEEK} today={TODAY} />)
 
     const card = screen.getByTestId('this-week-card')
     expect(screen.getByTestId('this-week-link')).toHaveAttribute('href', '/plan?view=week')
@@ -55,35 +54,29 @@ describe('ThisWeekCard (App Fixes 1a v2)', () => {
     expect(card.querySelectorAll('.state-today')).toHaveLength(1)
     expect(card.querySelector('.state-today')!.textContent).toBe('T')
     expect(screen.queryByTestId('plan-tick')).toBeNull()
-    // One swatch per session colour in the week, easiest first, in the bars' colours.
-    expect(screen.getAllByTestId('legend-type').map((e) => e.textContent)).toEqual([
-      t.dashboard.weeklyStreak.kinds.easy,
-      t.dashboard.weeklyStreak.kinds.threshold,
-    ])
-    const reading = screen.getByTestId('load-reading')
-    expect(reading.textContent).toBe(t.dashboard.thisWeek.load(456, 462, 750))
-    expect(reading.style.color).toBe('var(--warn)')
-    expect(card).toHaveTextContent(t.dashboard.thisWeek.runsLeft(3))
+    expect(screen.queryByTestId('legend-type')).toBeNull()
+    expect(card.textContent).not.toContain('462')
+  })
+
+  it('counts the runs beside the km when asked for runs', () => {
+    render(<ThisWeekCard target={WEEK} today={TODAY} summary="runs" />)
+    expect(screen.getByTestId('week-runs')).toHaveTextContent(`${t.dashboard.thisWeek.runs(1)} · 8 ${t.units.km}`)
   })
 
   const MISSED = weekTarget([day('2026-10-19', { plannedKm: 8, plannedSessions: 1 }), ...DAYS.slice(1)], TODAY, null)
 
-  it('dashes a missed day in amber, keeps its km, keys it and counts it', () => {
-    render(<ThisWeekCard target={MISSED} today={TODAY} load={null} />)
+  it('dashes a missed day in amber and keeps its km', () => {
+    render(<ThisWeekCard target={MISSED} today={TODAY} />)
     expect(screen.getAllByTestId('week-bar')[0]!.getAttribute('style')).toContain('var(--warn)')
     const link = screen.getByTestId('missed-bar-link')
     expect(link).toHaveAttribute('href', '/plan?date=2026-10-19')
     expect(link.textContent).toBe('8')
-    expect(screen.getByTestId('legend-missed')).toBeInTheDocument()
-    expect(screen.getByTestId('week-footer-count').textContent).toBe(`${t.dashboard.thisWeek.runsLeft(3)} · ${t.dashboard.thisWeek.missedCount(1)}`)
-    expect(screen.queryByTestId('load-reading')).toBeNull()
   })
 
-  it('draws a day skipped in Plan as a rest stub, and stops counting it', () => {
+  it('draws a day skipped in Plan as a rest day', () => {
     skipped.set('2026-10-19', 'ill')
-    render(<ThisWeekCard target={MISSED} today={TODAY} load={null} />)
+    render(<ThisWeekCard target={MISSED} today={TODAY} />)
     expect(screen.getAllByTestId('week-bar')[0]!.dataset.state).toBe('rest')
-    expect(screen.queryByTestId('legend-missed')).toBeNull()
     expect(screen.queryByTestId('missed-bar-link')).toBeNull()
     skipped.clear()
   })
@@ -97,8 +90,11 @@ describe('ThisWeekCard (App Fixes 1a v2)', () => {
     expect(bars.map((b) => [b.day.state, b.label])).toEqual([['done', null], ['done', '9.5']])
   })
 
-  it('hides the missed key when nothing is missed', () => {
-    render(<ThisWeekCard target={WEEK} today={TODAY} load={null} />)
-    expect(screen.queryByTestId('legend-missed')).toBeNull()
+  it('dims the letter of a rest day, not of a run or today', () => {
+    const { container } = render(<ThisWeekCard target={WEEK} today={TODAY} />)
+    const letters = [...container.querySelectorAll('[aria-hidden].grid-cols-7 > span')]
+    const states = screen.getAllByTestId('week-bar').map((bar) => bar.dataset.state)
+    letters.forEach((letter, i) => expect(letter.className.includes('opacity-40')).toBe(states[i] === 'rest' && !letter.className.includes('state-today')))
+    expect(states).toContain('rest')
   })
 })

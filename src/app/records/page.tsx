@@ -1,17 +1,23 @@
+import type { Metadata } from 'next'
 import { getRecords, getTopEfforts } from '@/application/usecases/GetRecords'
 import { getPbAlerts } from '@/application/usecases/GetPbAlerts'
 import { getRacePredictions } from '@/application/usecases/GetRacePredictions'
 import { getMilestones, getNextMilestones } from '@/application/usecases/GetMilestones'
 import { getRecurringRoutes } from '@/application/usecases/GetRecurringRoutes'
 import { getReturnProgress } from '@/application/usecases/GetReturnProgress'
+import { getGoalsPageData } from '@/application/usecases/GetGoalsData'
+import { getVdotProfile } from '@/application/usecases/GetVdotProfile'
 import { RecordsClient } from '@/components/records/RecordsClient'
 import { appTodayIso } from '@/lib/calendarDate'
 import { EFFORT_LIST_MAX } from '@/components/records/recordsView'
 import { BackButton } from '@/components/ui/BackButton'
+import { PageHeader } from '@/components/layout/PageHeader'
 import { t } from '@/i18n'
 import { loadData } from '@/application/usecases/LoadData'
 
-export const revalidate = 3600
+export const metadata: Metadata = { title: t.pages.records.title }
+
+export const revalidate = 86400
 
 export default async function RecordsPage() {
   await loadData()
@@ -23,15 +29,11 @@ export default async function RecordsPage() {
   const milestones = await getMilestones(today)
   const nextMilestones = getNextMilestones(today)
   const recurringRoutes = getRecurringRoutes()
+  const hasGoals = (await getGoalsPageData(today)).years.length > 0
 
   return (
     <div className="space-y-6">
-      <div className="space-y-2">
-        <BackButton label={t.pages.records.back} fallbackHref="/profile" />
-        <div>
-          <h1 className="text-display text-foreground">{t.pages.records.title}</h1>
-        </div>
-      </div>
+      <PageHeader back={<BackButton variant="round" label={t.pages.records.back} fallbackHref="/profile" />} title={t.pages.records.title} />
 
       <RecordsClient
         records={records}
@@ -43,6 +45,8 @@ export default async function RecordsPage() {
         recurringRoutes={recurringRoutes}
         returnProgress={getReturnProgress(today)}
         today={today}
+        hasGoals={hasGoals}
+        vdotProfile={getVdotProfile(records, today)}
       />
     </div>
   )

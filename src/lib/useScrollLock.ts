@@ -23,15 +23,16 @@ function markSheetOpen(): () => void {
   }
 }
 
-export function useScrollLock() {
+/** `dim: false` for a full-screen page rather than a sheet: nothing lies under it to dim. */
+export function useScrollLock({ dim = true }: { dim?: boolean } = {}) {
   useEffect(() => {
-    const unmark = markSheetOpen()
+    const unmark = dim ? markSheetOpen() : () => {}
     const release = lockScroll()
     return () => {
       release()
       unmark()
     }
-  }, [])
+  }, [dim])
 }
 
 function lockScroll(): () => void {

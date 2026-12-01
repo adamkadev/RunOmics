@@ -103,9 +103,9 @@ describe('API route inventory', () => {
   })
 })
 
-describe('vercel.json crons', () => {
-  const crons = (JSON.parse(readFileSync(join(process.cwd(), 'vercel.json'), 'utf8')) as { crons: { path: string }[] }).crons
+const crons = (JSON.parse(readFileSync(join(process.cwd(), 'vercel.json'), 'utf8')) as { crons?: { path: string }[] }).crons ?? []
 
+describe.skipIf(crons.length === 0)('vercel.json crons', () => {
   it.each(crons.map((cron) => cron.path))('%s exports GET through scheduledRoute', (path) => {
     const source = readFileSync(join(process.cwd(), 'src/app', path, 'route.ts'), 'utf8')
 

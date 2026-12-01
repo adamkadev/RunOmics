@@ -7,6 +7,8 @@ import { cn } from '@/lib/utils'
 import { t } from '@/i18n'
 import { milestoneIcon } from './milestoneVisuals'
 
+const capitalize = (text: string) => text.charAt(0).toLocaleUpperCase(t.locale) + text.slice(1)
+
 function MilestoneRow({ milestone }: { milestone: Milestone }) {
   const { Icon, className } = milestoneIcon(milestone.type)
   return (
@@ -37,7 +39,7 @@ export function NextUpCard({ next }: { next: NextMilestone[] }) {
   if (next.length === 0) return null
   return (
     <section className={cardClass({ className: 'space-y-3 py-3.5' })} data-testid="milestones-next-up">
-      <h2 className={cn(EYEBROW_CLASS, 'text-accent-text')}>{t.records.milestones.nextUp}</h2>
+      <h2 className={cn(EYEBROW_CLASS, 'text-muted-foreground')}>{t.records.milestones.nextUp}</h2>
       {next.map((m) => (
         <div key={m.kind} className="space-y-1.5">
           <div className="flex items-baseline justify-between gap-3">
@@ -52,7 +54,7 @@ export function NextUpCard({ next }: { next: NextMilestone[] }) {
             aria-valuenow={Math.round(m.progress * 100)}
             className="h-1.5 overflow-hidden rounded-full bg-[var(--track)]"
           >
-            <div className="h-full rounded-full bg-accent" style={{ width: `${Math.min(100, m.progress * 100)}%` }} />
+            <div className="h-full rounded-full bg-[var(--data-done)]" style={{ width: `${Math.min(100, m.progress * 100)}%` }} />
           </div>
         </div>
       ))}
@@ -70,7 +72,7 @@ export function MilestonesTimeline({ milestones, today }: { milestones: Mileston
       {groupMilestonesByMonth(milestones).map(({ key, items }) => (
         <section key={key} className="space-y-2">
           <SectionDivider as="h2" className="px-0.5">
-            {formatDate(`${key}-01`, { precision: 'month', style: 'full', now })}
+            {capitalize(formatDate(`${key}-01`, { precision: 'month', style: 'full', now }))}
           </SectionDivider>
           <div className={cardClass({ padding: 'none', className: 'px-3.5 py-0.5' })}>
             <ol className="divide-y divide-border">

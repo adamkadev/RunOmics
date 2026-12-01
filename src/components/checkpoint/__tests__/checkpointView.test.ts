@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { CycleCheckpoint } from '@/application/usecases/GetCycleCheckpoint'
 import { checkpointCycle } from '@/domain/training/cycleCheckpoint'
-import { formatDate } from '@/lib/formatters'
+import { formatDate, formatDateRange } from '@/lib/formatters'
 import { t } from '@/i18n'
 import { checkpointView } from '../checkpointView'
 
@@ -18,6 +18,7 @@ const DATA: CycleCheckpoint = {
   lthr: { previous: { date: '2026-09-29', value: 183 }, current: { date: '2026-10-10', value: 179 } },
   restingHr: { previous: null, current: 55.9 },
   ctl: null,
+  previousRunWeeks: 12,
 }
 
 describe('checkpointView', () => {
@@ -33,7 +34,33 @@ describe('checkpointView', () => {
   it('counts only the scored rows with both cycles, and says what is missing', () => {
     expect(view.summary).toEqual({ good: 3, worse: 0, flat: 2 })
     expect(rows.lthr).toMatchObject({ delta: '−4 bpm', scored: false })
-    expect(rows.fiveK).toMatchObject({ current: null, previous: '21:00', missing: t.checkpoint.noCheck })
+    expect(rows.fiveK).toMatchObject({ current: null, missing: null, absent: `${t.checkpoint.noCheck} · ${t.checkpoint.lastCheck(formatDate('2026-09-05', { style: 'bare' }), '21:00')}`, note: null })
     expect(rows.restingHr!.missing).toBe(t.checkpoint.nothingBefore)
+  })
+
+  it('names the 12 weeks compared with, their dates with their year, and leaves this cycle’s dates to the status card', () => {
+    expect(view.range).toBe(t.checkpoint.againstBefore(formatDateRange(DATA.cycle.previous.start, DATA.cycle.previous.end, { year: 'always' })))
+  })
+
+  it('says the cycle is new and gives no comparison line when there is nothing before it', () => {
+    const first = checkpointView({ ...DATA, volume: { kmPerWeek: { previous: null, current: 9 }, runsPerWeek: { previous: null, current: 3 } }, efficiency: null, easyHr: null, fiveK: null, thresholdPace: null, lthr: null, restingHr: null }, '2026-11-04')
+
+    expect(first.sections[0]!.rows[0]).toMatchObject({ previous: null, delta: null, missing: t.checkpoint.nothingBefore })
+    expect(first.range).toBeNull()
+  })
+
+  it('counts a zero before as no baseline, and gives resting heart rate whole', () => {
+    const view = checkpointView({ ...DATA, volume: { kmPerWeek: { previous: 0, current: 9 }, runsPerWeek: { previous: 4, current: 5 } } }, '2026-11-04')
+    const byKey = Object.fromEntries(view.sections.flatMap((section) => section.rows).map((row) => [row.key, row]))
+    expect(byKey.distance).toMatchObject({ previous: null, delta: null, missing: t.checkpoint.nothingBefore })
+    expect(byKey.restingHr!.current).toBe('56')
+  })
+
+  it('gives a starting point, no comparison and no count, after a cycle with under four weeks of running', () => {
+    const start = checkpointView({ ...DATA, previousRunWeeks: 2 }, '2026-11-04')
+    const all = start.sections.flatMap((section) => section.rows)
+    expect(start.summary).toBeNull()
+    expect(all.every((row) => row.previous === null && row.delta === null && row.missing === null && row.current !== null)).toBe(true)
+    expect(start.status.note).toBe(t.checkpoint.startingPoint)
   })
 })

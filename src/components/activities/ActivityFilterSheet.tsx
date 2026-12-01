@@ -43,6 +43,7 @@ export function ActivityFilterSheet({ types, sort, counts, onApply, onClose }: P
           setPicked([])
           setPendingSort('newest')
         },
+        disabled: picked.length === 0 && pendingSort === 'newest',
       }}
       footer={(close) => (
         <Button

@@ -2,7 +2,7 @@ import type { CycleCheckpoint, DatedValue, Pair } from '@/application/usecases/G
 import type { NumberRange } from '@/domain/coaching/types'
 import { daysBetween, shiftDays } from '@/domain/training/cycleCheckpoint'
 import { deltaTone, type DeltaContext, type DeltaMetric, type DeltaTone } from '@/lib/deltaTone'
-import { MINUS, PLUS_MINUS, formatClock, formatDate, formatDateRange, formatDecimal, formatDelta, formatDeltaFixed, formatDuration } from '@/lib/formatters'
+import { MINUS, PLUS_MINUS, formatClock, formatDate, formatDateRange, formatDecimal, formatDelta, formatDeltaFixed, formatDuration, formatMonthShortYear } from '@/lib/formatters'
 import { t } from '@/i18n'
 
 export interface CompareRow {
@@ -20,6 +20,11 @@ export interface CompareRow {
   note: string | null
   /** What stands in for the delta when one side is missing. */
   missing: string | null
+  /** Said on its own in place of the value, the comparison and the delta when this cycle has no reading. */
+  absent: string | null
+  /** The two readings as numbers, for the story's bars. */
+  currentValue: number | null
+  previousValue: number | null
 }
 
 export interface CompareSection {
@@ -31,8 +36,11 @@ export interface CompareSection {
 }
 
 export interface CheckpointPageView {
-  eyebrow: string
-  range: string
+  /** Null under a race plan; general preparation adds the block's name on the device, as Plan does. */
+  eyebrow: string | null
+  generalPreparation: boolean
+  /** The cycle compared with; the current cycle's dates are on the status card. */
+  range: string | null
   status: {
     title: string
     detail: string | null
@@ -43,6 +51,16 @@ export interface CheckpointPageView {
   }
   summary: Record<DeltaTone, number> | null
   sections: CompareSection[]
+  /** Whole weeks to the checkpoint while a cycle runs; null when it is over or rolling. */
+  weeksLeft: number | null
+  rolling: boolean
+  complete: boolean
+  /** What the speed card leads with when the cycle has no 5K check or threshold reading. */
+  highlight: {
+    /** `since`: the month a 5 km was last as fast; null when none ever was. */
+    fiveK: { time: string; date: string; since: string | null } | null
+    easyPace: { from: string; to: string } | null
+  }
 }
 
 const s = () => t.checkpoint
@@ -66,28 +84,34 @@ interface RowSpec<T> {
   metric: DeltaMetric | null
   context?: DeltaContext
   note?: (pair: Pair<T>) => string | null
-  /** Said when this cycle has no reading, in place of the generic "not enough data". */
-  none?: string
+  /** Said in place of the whole row when this cycle has no reading. */
+  absent?: (pair: Pair<T>) => string
 }
 
 function row<T>(spec: RowSpec<T>): CompareRow {
   const { pair } = spec
   const current = pair.current === null ? null : spec.value(pair.current)
-  const previous = pair.previous === null ? null : spec.value(pair.previous)
+  // A zero before is no baseline: "40 min vs 0" would count as better.
+  const baseline = pair.previous === null || spec.value(pair.previous) === 0 ? null : pair.previous
+  const previous = baseline === null ? null : spec.value(baseline)
   const change = current !== null && previous !== null ? current - previous : null
-  const missing = current === null ? (spec.none ?? s().notEnough) : previous === null ? s().nothingBefore : null
+  const absent = current === null && spec.absent ? spec.absent(pair) : null
+  const missing = absent !== null ? null : current === null ? s().notEnough : previous === null ? s().nothingBefore : null
   return {
     key: spec.key,
     label: spec.label,
     current: pair.current === null ? null : spec.format(pair.current),
     unit: spec.unit ?? null,
-    previous: pair.previous === null ? null : spec.format(pair.previous),
+    previous: baseline === null ? null : spec.format(baseline),
     delta: change === null ? null : spec.delta(change),
     direction: change === null || change === 0 ? null : change > 0 ? 'up' : 'down',
     tone: spec.metric && change !== null ? deltaTone(spec.metric, change, { value: current!, ...spec.context }) : 'flat',
     scored: spec.metric !== null,
     note: spec.note?.(pair) ?? null,
     missing,
+    absent,
+    currentValue: current,
+    previousValue: previous,
   }
 }
 
@@ -162,8 +186,8 @@ function sections(data: CycleCheckpoint): CompareSection[] {
       format: (check) => formatDuration(check.seconds),
       delta: signedSeconds,
       metric: 'race',
-      none: s().noCheck,
-      note: (pair) => (pair.current ? `${s().vdot(formatDecimal(pair.current.vdot, 1))} · ${bare(pair.current.date)}` : pair.previous ? `${s().vdot(formatDecimal(pair.previous.vdot, 1))} · ${bare(pair.previous.date)}` : null),
+      absent: (pair) => (pair.previous ? `${s().noCheck} · ${s().lastCheck(bare(pair.previous.date), formatDuration(pair.previous.seconds))}` : s().noCheck),
+      note: (pair) => (pair.current ? bare(pair.current.date) : null),
     }))
   }
   if (data.vo2max) {
@@ -179,32 +203,44 @@ function sections(data: CycleCheckpoint): CompareSection[] {
 
   const recoveryRows: CompareRow[] = []
   if (data.restingHr) {
-    recoveryRows.push(row({ key: 'restingHr', label: m.restingHr, pair: data.restingHr, value: number, format: (v) => formatDecimal(v, 1), unit: t.units.bpm, delta: (d) => formatDeltaFixed(d, 1, t.units.bpm), metric: 'heartRate', context: { flatBelow: 1 } }))
+    recoveryRows.push(row({ key: 'restingHr', label: m.restingHr, pair: data.restingHr, value: Math.round, format: (v) => String(Math.round(v)), unit: t.units.bpm, delta: (d) => formatDelta(d, t.units.bpm), metric: 'heartRate', context: { flatBelow: 1 } }))
   }
   if (data.ctl) {
-    recoveryRows.push(row({ key: 'ctl', label: cycle.complete ? m.fitnessEnd : m.fitnessToday, pair: data.ctl, value: Math.round, format: (v) => formatDecimal(v, 0), delta: (d) => formatDelta(d), metric: 'fitness' }))
+    const fitness = row({ key: 'ctl', label: cycle.complete ? m.fitnessEnd : m.fitnessToday, pair: data.ctl, value: Math.round, format: (v) => formatDecimal(v, 0), delta: (d) => formatDelta(d), metric: 'fitness' })
+    // A fitness score means nothing on its own scale: it shows only against the cycle before.
+    if (fitness.previous !== null) recoveryRows.push(fitness)
   }
   if (recoveryRows.length > 0) out.push({ key: 'recovery', ...sec.recovery, caption: null, rows: recoveryRows })
 
-  return out
+  // The outcome first, then what went into it.
+  return [...out.filter((section) => section.key === 'markers'), ...out.filter((section) => section.key !== 'markers')]
+}
+
+/** Under this many weeks run before, there is nothing to compare with: the page is a starting point. */
+const MIN_BASELINE_WEEKS = 4
+
+function asStartingPoint(section: CompareSection): CompareSection {
+  return {
+    ...section,
+    rows: section.rows
+      .filter((r) => r.current !== null && r.key !== 'ctl')
+      .map((r) => ({ ...r, previous: null, previousValue: null, delta: null, direction: null, tone: 'flat' as const, missing: null, absent: null })),
+  }
 }
 
 export function checkpointView(data: CycleCheckpoint, today: string): CheckpointPageView {
   const { cycle } = data
-  const general = t.plan.weekPurpose.generalPreparation
-  const eyebrow = cycle.mode === 'rolling'
-    ? s().lastWeeks
-    : data.generalPreparation ? `${general} · ${s().cycle(cycle.number!)}` : s().cycle(cycle.number!)
+  const eyebrow = cycle.mode === 'rolling' ? s().lastWeeks : data.generalPreparation ? t.plan.phase.generalShort : null
 
   const status: CheckpointPageView['status'] = cycle.mode === 'rolling'
     ? { title: s().lastWeeks, detail: null, week: cycle.week, segments: null, note: s().rolling }
     : cycle.complete
       ? {
-          title: s().complete(cycle.number!),
+          title: s().complete,
           detail: s().reached(formatDate(cycle.current.end)),
           week: cycle.week,
           segments: 12,
-          note: s().nextBegan(cycle.number! + 1, formatDate(shiftDays(cycle.current.end, 1))),
+          note: s().nextBegan(formatDate(shiftDays(cycle.current.end, 1))),
         }
       : {
           title: s().weekOf(cycle.week),
@@ -214,7 +250,9 @@ export function checkpointView(data: CycleCheckpoint, today: string): Checkpoint
           note: cycle.completeWeeks === 0 ? s().tooEarly : null,
         }
 
-  const built = sections(data)
+  const starting = data.previousRunWeeks < MIN_BASELINE_WEEKS
+  const built = starting ? sections(data).map(asStartingPoint).filter((section) => section.rows.length > 0) : sections(data)
+  const compared = built.some((section) => section.rows.some((r) => r.previous !== null))
   const scored = built.flatMap((section) => section.rows).filter((r) => r.scored && r.delta !== null)
   const summary = scored.length > 0
     ? { good: scored.filter((r) => r.tone === 'good').length, worse: scored.filter((r) => r.tone === 'worse').length, flat: scored.filter((r) => r.tone === 'flat').length }
@@ -222,15 +260,35 @@ export function checkpointView(data: CycleCheckpoint, today: string): Checkpoint
 
   return {
     eyebrow,
-    range: s().against(formatDateRange(cycle.current.start, cycle.current.end), formatDateRange(cycle.previous.start, cycle.previous.end)),
-    status,
-    summary,
+    generalPreparation: cycle.mode !== 'rolling' && data.generalPreparation,
+    range: compared ? s().againstBefore(formatDateRange(cycle.previous.start, cycle.previous.end, { year: 'always' })) : null,
+    status: starting && cycle.mode !== 'rolling' && !cycle.complete ? { ...status, note: s().startingPoint } : status,
+    summary: starting ? null : summary,
     sections: built,
+    weeksLeft: cycle.mode === 'rolling' || cycle.complete ? null : Math.max(1, Math.ceil(daysBetween(today, cycle.current.end) / 7)),
+    rolling: cycle.mode === 'rolling',
+    complete: cycle.mode !== 'rolling' && cycle.complete,
+    highlight: highlightOf(data),
+  }
+}
+
+function highlightOf(data: CycleCheckpoint): CheckpointPageView['highlight'] {
+  const best = data.bestFiveK ?? null
+  const trend = data.easyPaceTrend ?? null
+  return {
+    fiveK: best && {
+      time: formatDuration(best.seconds),
+      date: formatDate(best.date, { style: 'bare', year: 'never' }),
+      since: best.fasterBefore && formatMonthShortYear(best.fasterBefore),
+    },
+    easyPace: trend && { from: formatClock(trend.from), to: formatClock(trend.to) },
   }
 }
 
 export interface CheckpointTileView {
   line: string
+  /** The cycle under way: its week and the checkpoint's date. */
+  inProgress: { week: number; end: string } | null
   summary: Record<DeltaTone, number> | null
 }
 
@@ -239,6 +297,7 @@ export function checkpointTileView(data: CycleCheckpoint, today: string): Checkp
   const tile = s().tile
   const line = cycle.mode === 'rolling'
     ? tile.rolling
-    : cycle.complete ? tile.complete(cycle.number!) : tile.inProgress(cycle.week, formatDate(cycle.current.end, { style: 'bare' }))
-  return { line, summary: checkpointView(data, today).summary }
+    : cycle.complete ? tile.complete : tile.inProgress(cycle.week, formatDate(cycle.current.end, { style: 'bare', year: 'never' }))
+  const inProgress = cycle.mode === 'rolling' || cycle.complete ? null : { week: cycle.week, end: cycle.current.end }
+  return { line, inProgress, summary: checkpointView(data, today).summary }
 }

@@ -1,8 +1,10 @@
 import { formatClock, formatDate, formatDecimal, formatDelta, formatDeltaFixed, formatKm } from '@/lib/formatters'
 import { deltaTone, type DeltaTone } from '@/lib/deltaTone'
 import type { StatTone } from '@/components/ui/Stat'
+import { addDays, isoDate, startOfWeek } from '@/lib/calendarDate'
 import { t } from '@/i18n'
 import type { AnalyticsBoardData } from './AnalyticsClient'
+import { heartRateView } from './trendView'
 import { loadCoachHeadline, loadTrendView, loadTrendYMax, recoveryView, type LoadCoachHeadline, type LoadTrendView } from './loadRecoveryView'
 import {
   coachRead,
@@ -124,8 +126,10 @@ export function loadRead(data: AnalyticsBoardData, today: string, window: DayWin
   // and one y range per athlete (v5.4).
   const trend = loadTrendView(data.loads, window, loadTrendYMax(data.loads, today))
   const recovery = recoveryView(data.recovery, window)
-  const head = loadCoachHeadline(trend, recovery)
   const form = formView(data.load, window)
+  // Tired today, or on most of the window's days: either way recovery is not holding.
+  const tired = !!form && (form.band === 'tired' || form.bars.filter((bar) => bar.band === 'tired').length * 2 > form.bars.length)
+  const head = loadCoachHeadline(trend, recovery, tired)
 
   // The Why rows in the sheet's fixed order (App Fixes 1b): Load, Fitness,
   // Fatigue, Resting HR, each a bold lead and what it means. Not sorted worse
@@ -190,8 +194,14 @@ export function readHeadline(view: CoachReadView, period: Period): string {
   const improved = named(speed.filter((sig) => sig.trend === 'improving').map((sig) => sig.key))
   const slipped = named(speed.filter((sig) => sig.trend === 'declining').map((sig) => sig.key))
   switch (view.tone) {
-    case 'positive':
-      return view.loadUp ? s.positive : s.positiveSteadyLoad(last)
+    case 'positive': {
+      // Easy pace alone is no proof of speed: the general claim needs a race-pace read that moved, and none that slipped.
+      const raceGain = speed.some((sig) => sig.key !== 'easy' && sig.trend === 'improving')
+      if (!slipped.names && raceGain) return view.loadUp ? s.positive : s.positiveSteadyLoad(last)
+      const easy = speed.find((sig) => sig.key === 'easy' && sig.trend === 'improving')
+      if (easy?.key === 'easy') return s.easyFaster(Math.round(Math.abs(easy.delta)), t.analytics.cards.coachRead.within[period]!)
+      return slipped.names ? s.mixed(capitalized(improved.names), improved.plural, slipped.names, slipped.plural) : s.neutral(last)
+    }
     case 'caution':
       return view.loadUp ? s.cautionLoadUp(slipped.names, slipped.plural) : s.caution(last)
     case 'neutral':
@@ -277,7 +287,7 @@ const LONG_RUN_PATTERN = 2
 export function volumeRead(data: AnalyticsBoardData, rows: WeekRow[], live: boolean): TabRead | null {
   const cr = t.analytics.cards.coachRead
   const s = cr.volumeTab
-  const weekly = weeklyDistanceView(rows, live ? data.weeklyAvgKm : null)
+  const weekly = weeklyDistanceView(rows)
   if (!weekly) return null
   const long = longRunView(rows)
   const finished = rows.filter((r) => !r.current).length
@@ -285,7 +295,7 @@ export function volumeRead(data: AnalyticsBoardData, rows: WeekRow[], live: bool
   const planShare = plan && plan.of > 0 ? plan.hit / plan.of : null
 
   const out: CoachRow[] = []
-  if (weekly.avg !== null) out.push({ trend: 'flat', text: s.avgRow(formatKm(weekly.avg), live && data.weeklyAvgKm !== null ? 12 : finished) })
+  if (weekly.avg !== null) out.push({ trend: 'flat', text: s.avgRow(formatKm(weekly.avg), finished) })
   if (plan && planShare !== null) {
     out.push({ trend: planShare >= ON_PLAN_WEEKS ? 'improving' : planShare < UNDER_PLAN_WEEKS ? 'declining' : 'flat', text: s.onPlanRow(plan.hit, plan.of) })
   }
@@ -309,8 +319,8 @@ export function volumeRead(data: AnalyticsBoardData, rows: WeekRow[], live: bool
   // The plan first: the coach sets each week's long run against its week, so
   // on plan, a long run over its share (three light weeks of a break, Aug
   // 2026) is the case's first line rather than the claim.
-  if (plan && plan.of >= 2 && planShare !== null && planShare < UNDER_PLAN_WEEKS) return { tone: 'warn', headline: s.underPlan(plan.hit, plan.of), rows: ordered(out) }
-  if (plan && plan.of >= 2 && planShare !== null && planShare >= ON_PLAN_WEEKS) return { tone: 'pos', headline: s.onPlan(plan.hit, plan.of), rows: ordered(out) }
+  if (plan && plan.of >= 2 && planShare !== null && planShare < UNDER_PLAN_WEEKS) return { tone: 'warn', headline: s.underPlan, rows: ordered(out) }
+  if (plan && plan.of >= 2 && planShare !== null && planShare >= ON_PLAN_WEEKS) return { tone: 'pos', headline: s.onPlan, rows: ordered(out) }
   if (long && long.over >= LONG_RUN_PATTERN) return { tone: 'warn', headline: s.longRunOver(long.over, finished), rows: ordered(out) }
   if (weekly.avg !== null) return { tone: 'muted', headline: s.average(formatKm(weekly.avg)), rows: ordered(out.slice(1)) }
   return null
@@ -336,6 +346,56 @@ export function intensityRead(data: AnalyticsBoardData, rows: WeekRow[]): TabRea
   return { tone: mix.status === 'inRange' ? 'pos' : 'warn', headline, rows: ordered(out) }
 }
 
+// ─── The second athlete ────────────────────────────────────────────────────
+
+/** Four short runs against a small base trip the load ratio most weeks, so her read says what is going well instead. */
+export function regularityRead(fitnessDelta: number | null, runs: number, target: number): TabRead {
+  const c = t.dashboard.coachRead.comeback
+  const gain = fitnessDelta === null ? 0 : Math.round(fitnessDelta)
+  if (gain >= 1) return { tone: 'pos', headline: c.fitness(gain), rows: [] }
+  if (runs >= target) return { tone: 'pos', headline: c.runs(runs), rows: [] }
+  return { tone: 'muted', headline: c.steady, rows: [] }
+}
+
+/** Fitness over the seven days to the window's end, as Today's figure reads it. */
+export function fitnessWeek(load: AnalyticsBoardData['load'], end: string): number | null {
+  const upTo = load.filter((d) => d.date <= end)
+  const last = upTo.at(-1)
+  if (!last) return null
+  return last.ctl - (upTo.at(-8) ?? upTo[0]!).ctl
+}
+
+/** The regularity read over the week the window ends in; a week swiped back is no longer "this week". */
+export function regularityTabRead(data: AnalyticsBoardData, end: string, live: boolean, target: number): TabRead {
+  const monday = isoDate(startOfWeek(new Date(`${end}T00:00:00`)))
+  const runs = live ? (data.weeks.find((w) => w.date === monday)?.runs ?? 0) : 0
+  return regularityRead(fitnessWeek(data.load, end), runs, target)
+}
+
+const ZONE_PARTS = [
+  { zones: [1, 2], label: 'Z1–Z2' },
+  { zones: [3], label: 'Z3' },
+  { zones: [4, 5], label: 'Z4–Z5' },
+] as const
+
+const zoneTime = (sec: number) => (sec < 3600 ? `${Math.round(sec / 60)} ${t.units.min}` : t.analytics.cards.period.hours(formatKm(sec / 3600, 1)))
+
+/** The second athlete's Intensity read: where the time went, graded against no target. */
+export function intensityDescribed(rows: WeekRow[]): TabRead | null {
+  const s = t.analytics.cards.coachRead.intensityTab
+  const parts = ZONE_PARTS.flatMap(({ zones, label }) => {
+    const sec = rows.reduce((sum, r) => sum + zones.reduce((z, n) => z + (r.point?.zoneSeconds[n] ?? 0), 0), 0)
+    return Math.round(sec / 60) > 0 ? [s.timeIn(zoneTime(sec), label)] : []
+  })
+  if (!parts.length) return null
+  const hr = heartRateView(rows)
+  const described = t.analytics.charts.hrTrend.described
+  const out: CoachRow[] = hr
+    ? [{ trend: 'flat', text: hr.trend === 'flat' ? described.flat : described[hr.trend](Math.round(Math.abs(hr.easyShift!.delta!))) }]
+    : []
+  return { tone: 'muted', headline: s.byZone(parts.join(', ')), rows: out }
+}
+
 // ─── The read for the tab on screen ────────────────────────────────────────
 
 export interface TabReadInput {
@@ -348,9 +408,17 @@ export interface TabReadInput {
   /** The Volume and Intensity tabs' weeks. */
   rows: WeekRow[]
   live: boolean
+  /** The second athlete's weekly run target: her read is the regularity read, and Intensity only describes. */
+  runTarget?: number | null
 }
 
-export function tabRead({ tab, data, today, period, days, rows, live }: TabReadInput): TabRead | null {
+export function tabRead({ tab, data, today, period, days, rows, live, runTarget = null }: TabReadInput): TabRead | null {
+  if (runTarget !== null) {
+    if (tab === 'health') return intensityDescribed(rows)
+    const lastWeek = rows.at(-1)?.week
+    const end = days?.end ?? (lastWeek ? isoDate(addDays(new Date(`${lastWeek}T00:00:00`), 6)) : today)
+    return regularityTabRead(data, live ? today : end, live, runTarget)
+  }
   switch (tab) {
     case 'fitness':
       return days ? loadRead(data, today, days, period) : null

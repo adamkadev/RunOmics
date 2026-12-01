@@ -19,6 +19,7 @@ const SET: RepSet = {
   strides: false,
   repDurationSec: 420,
   band: { min: 255, max: 275 },
+  bandSource: 'reps',
   inBand: 3,
   spreadSecPerKm: 1,
   hrDriftBpm: 4,
@@ -29,10 +30,23 @@ describe('IntervalSet', () => {
     render(<IntervalSet set={SET} />)
 
     expect(screen.getByTestId('band-header').textContent).toBe(t.activity.splits.bandLabel('4:15–4:35'))
+    expect(screen.getByText(t.activity.splits.inBandLabel)).toBeInTheDocument()
     expect(screen.getAllByTestId('rep-row')).toHaveLength(3)
     expect(screen.getAllByTestId('rep-tick')).toHaveLength(3)
     expect(screen.getAllByTestId('rep-band')).toHaveLength(3)
     expect(screen.queryByText(/faster/i)).toBeNull()
+  })
+
+  it('heads the set with the planned rep pace and counts the reps on it', () => {
+    const run = (n: number, paceSecPerKm: number) => ({ number: n, durationSec: 240, distanceM: Math.round(240_000 / paceSecPerKm), paceSecPerKm, avgHr: 140, recovery: null })
+    const reps = [run(1, 465), run(2, 510), run(3, 498), run(4, 480), run(5, 492)]
+    render(<IntervalSet set={{ ...SET, reps, band: { min: 470, max: 525 }, bandSource: 'plan', inBand: 4, spreadSecPerKm: 45 }} />)
+
+    expect(screen.getByTestId('band-header').textContent).toBe(t.activity.splits.targetLabel('7:50–8:45'))
+    expect(screen.getByText(t.activity.splits.onTargetLabel)).toBeInTheDocument()
+    expect(screen.queryByText(t.activity.splits.inBandLabel)).toBeNull()
+    expect(screen.getByText('4/5')).toBeInTheDocument()
+    expect(screen.getAllByTestId('rep-band')).toHaveLength(5)
   })
 
   it('collapses the recoveries into one average row', () => {
@@ -43,6 +57,14 @@ describe('IntervalSet', () => {
     expect(avg.paceSecPerKm).toBe(Math.round((240 / 550) * 1000))
     expect(avg.avgHr).toBe(163)
     expect(screen.getByText(`${t.activity.splits.intervalTypes.interval_warmup} 2.00 ${t.units.km}`)).toBeInTheDocument()
+  })
+
+  it('reads a warm-up the watch split into laps as one row', () => {
+    const laps = [1700, 1000, 1000].map((distanceM) => ({ type: 'interval_warmup' as const, durationSec: distanceM * 0.36, distanceM, avgSpeedMs: 2.78, avgHr: 140, laps: [] }))
+    render(<IntervalSet set={{ ...SET, warmups: laps }} />)
+
+    expect(screen.getByText(`${t.activity.splits.intervalTypes.interval_warmup} 3.70 ${t.units.km}`)).toBeInTheDocument()
+    expect(screen.queryByText(`${t.activity.splits.intervalTypes.interval_warmup} 1.00 ${t.units.km}`)).toBeNull()
   })
 
   it('lists strides after the run they follow, counted rather than graded', () => {

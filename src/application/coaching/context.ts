@@ -23,6 +23,7 @@ import { sessionForRun, sessionsAcrossPlans, type RunSession } from '@/domain/co
 import { intendedType } from '@/lib/activityTitle'
 import type { AthleteProfile, InjuryHistory, TrainingBreak } from '@/infrastructure/repositories/JsonAthleteRepository'
 import { niggleEpisodes, shiftDate, type CheckIn, type NiggleEpisode } from '@/domain/wellness/checkIn'
+import type { HealthDay } from '@/domain/training/recovery'
 import type { Trajectories } from '@/domain/training/trajectories'
 import type { GoalYear, PbYear, UpcomingRace } from '@/application/usecases/GetGoalsData'
 import type { TrainingStatus } from '@/application/usecases/GetTrainingStatus'
@@ -31,6 +32,7 @@ import type { TrainingZonesData } from '@/application/usecases/GetTrainingZones'
 import type { GarminRacePredictionsData } from '@/application/usecases/GetGarminRacePredictions'
 import { otherTrainingFacts, type CrossTrainingSession, type OtherTrainingFacts } from '@/domain/activity/crossTraining'
 import { returnToRunning, type ReturnToRunning } from './returnToRunning'
+import { isRunningSince, runningYears } from '@/domain/athlete/runningSince'
 
 const RECENT_DAYS = 28
 const NIGGLE_DAYS = 84
@@ -105,6 +107,10 @@ export interface CoachingContext {
     trainingBreaks?: TrainingBreak[]
     /** The weekly volume growth stops at, typed into athlete.json; absent means none. */
     maxWeeklyKm?: number
+    /** When the current running began, typed into athlete.json (YYYY or YYYY-MM); after a long break, the return. */
+    runningSince?: string
+    /** Whole years since runningSince: how long the body has adapted to running. */
+    runningYears?: number
   }
   /** Absent unless a long injury, illness or pregnancy break has not yet been followed by 30 minutes of running. */
   returnToRunning?: ReturnToRunning
@@ -113,6 +119,8 @@ export interface CoachingContext {
     checkIns: ({ date: string } & CheckIn)[]
     niggles: NiggleEpisode[]
   }
+  /** The overnight tracker's nights of the last 28 days, newest first; absent for an athlete who sleeps without one. */
+  overnight?: OvernightNight[]
   trajectories: Trajectories | null
   goals: GoalYear[]
   personalBests: PbYear[]
@@ -146,6 +154,7 @@ export interface CoachingContextInput {
   archivedPlans?: CoachingPlan[]
   /** Keyed by local date; absent when neither Firestore nor its backup could be read. */
   wellness?: ReadonlyMap<string, CheckIn>
+  health?: readonly HealthDay[]
   crossTraining?: CrossTrainingSession[]
 }
 
@@ -239,6 +248,28 @@ function wellnessFacts(entries: ReadonlyMap<string, CheckIn> | undefined, refere
       niggles: niggleEpisodes(new Map(within(NIGGLE_DAYS))),
     },
   }
+}
+
+export interface OvernightNight {
+  date: string
+  sleepMinutes?: number
+  hrvMs?: number
+  restingHrBpm?: number
+}
+
+/** Ends on the reference date, as the check-ins do. */
+function overnightFacts(days: readonly HealthDay[] | undefined, referenceDate: string): Pick<CoachingContext, 'overnight'> {
+  const nights = (days ?? [])
+    .filter((day) => day.date <= referenceDate && day.date > shiftDate(referenceDate, -RECENT_DAYS))
+    .map((day): OvernightNight => ({
+      date: day.date,
+      ...(day.sleep ? { sleepMinutes: day.sleep.asleepMinutes } : {}),
+      ...(day.hrvMs !== undefined ? { hrvMs: day.hrvMs } : {}),
+      ...(day.restingHr !== undefined ? { restingHrBpm: day.restingHr } : {}),
+    }))
+    .filter((night) => Object.keys(night).length > 1)
+    .sort((a, b) => b.date.localeCompare(a.date))
+  return nights.length ? { overnight: nights } : {}
 }
 
 function raceFacts(activity: Activity, official: OfficialRaceResult | undefined): Partial<CompactActivity> {
@@ -339,9 +370,13 @@ export function buildCoachingContext(input: CoachingContextInput, referenceDate:
       injuryHistory: input.athlete.injuryHistory ?? null,
       ...breaks,
       ...(input.athlete.maxWeeklyKm ? { maxWeeklyKm: input.athlete.maxWeeklyKm } : {}),
+      ...(isRunningSince(input.athlete.runningSince)
+        ? { runningSince: input.athlete.runningSince, runningYears: runningYears(input.athlete.runningSince, referenceDate) }
+        : {}),
     },
     ...(returning ? { returnToRunning: returning } : {}),
     ...wellness,
+    ...overnightFacts(input.health, referenceDate),
     trajectories: input.trajectories,
     goals: input.goals,
     personalBests: input.personalBests,

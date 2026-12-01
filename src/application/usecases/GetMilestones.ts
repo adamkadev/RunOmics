@@ -1,14 +1,17 @@
+import { yearDistanceKm } from '@/domain/activity/distance'
 import type { Activity } from '@/domain/activity/types'
 import { getAllActivities } from '@/infrastructure/repositories/JsonActivityRepository'
 import { getAllPlannedWorkouts } from '@/infrastructure/repositories/JsonPlannedWorkoutRepository'
 import { getRecords } from './GetRecords'
 import { computeWeekActivityDays } from './GetDashboardData'
 import { DAY_MS, isoWeekNumber, startOfWeek, addDays, appTodayIso, isoDate } from '@/lib/calendarDate'
-import { formatDistance, formatDuration, formatKm } from '@/lib/formatters'
+import { formatDate, formatDistance, formatDuration, formatKm } from '@/lib/formatters'
 import { t } from '@/i18n'
-import { WEEKLY_RUN_TARGET } from '@/domain/training/weeklyRunTarget'
+import { weeklyRunTarget } from '@/lib/profile'
 
 const DISTANCE_TIERS_KM = [500, 1000, 1500, 2000, 2500, 3000, 3500, 4000, 5000]
+const NEXT_DISTANCE_TIERS_KM = [100, 150, 200, 250, ...DISTANCE_TIERS_KM]
+const PACE_WEEKS = 8
 const MIN_STREAK_WEEKS = 8
 const MAX_STREAK_WEEKS_TO_CHECK = 208
 
@@ -173,10 +176,10 @@ export function computeWeekPlannedDays(planned: { date: string }[], now: Date): 
 export function getWeeklyStreakData(now = new Date(`${appTodayIso()}T12:00:00`)): WeeklyStreakData | null {
   const activities = getAllActivities()
   if (!activities.length) return null
-  const streak = currentWeekStreak(activities, now, WEEKLY_RUN_TARGET)
+  const streak = currentWeekStreak(activities, now, weeklyRunTarget)
   return {
     currentWeeks: streak?.weeks ?? 0,
-    longestWeeks: longestWeekStreak(activities, WEEKLY_RUN_TARGET),
+    longestWeeks: longestWeekStreak(activities, weeklyRunTarget),
     weekDays: computeWeekActivityDays(activities, now),
     plannedDays: computeWeekPlannedDays(getAllPlannedWorkouts(), now),
   }
@@ -195,7 +198,8 @@ export function findNextMilestones(
   activitiesAscByDate: { date: string; distanceKm: number }[],
   year: number,
   countTiers: number[] = ACTIVITY_COUNT_TIERS,
-  distanceTiers: number[] = DISTANCE_TIERS_KM,
+  distanceTiers: number[] = NEXT_DISTANCE_TIERS_KM,
+  today?: string,
 ): NextMilestone[] {
   const next: NextMilestone[] = []
 
@@ -210,16 +214,15 @@ export function findNextMilestones(
     })
   }
 
-  const yearKm = activitiesAscByDate
-    .filter((a) => Number(a.date.slice(0, 4)) === year)
-    .reduce((sum, a) => sum + a.distanceKm, 0)
-  const distanceTier = distanceTiers.find((tier) => tier > yearKm)
+  // The rounded year total Goals subtracts from, so both pages print the same km to go.
+  const yearKm = yearDistanceKm(activitiesAscByDate, year)
+  const reach = today === undefined ? Infinity : yearEndReachKm(activitiesAscByDate, yearKm, today)
+  const distanceTier = distanceTiers.find((tier) => tier > yearKm && tier <= reach)
   if (distanceTier !== undefined) {
     next.push({
       kind: 'distance-tier',
       label: t.profile.milestones.distanceTier(formatKm(distanceTier)),
-      // Rounded up: "0 to go" would be a milestone already passed.
-      remaining: Math.ceil(distanceTier - yearKm),
+      remaining: distanceTier - yearKm,
       progress: yearKm / distanceTier,
     })
   }
@@ -227,9 +230,18 @@ export function findNextMilestones(
   return next
 }
 
+/** The year's km by 31 Dec at the pace of the last weeks: a tier beyond it is out of reach. */
+function yearEndReachKm(activities: { date: string; distanceKm: number }[], yearKm: number, today: string): number {
+  const day = new Date(`${today}T12:00:00`)
+  const from = isoDate(addDays(day, -PACE_WEEKS * 7))
+  const recentKm = activities.filter((a) => a.date > from && a.date <= today).reduce((sum, a) => sum + a.distanceKm, 0)
+  const daysLeft = Math.max(0, (new Date(`${today.slice(0, 4)}-12-31T12:00:00`).getTime() - day.getTime()) / DAY_MS)
+  return yearKm + (recentKm / (PACE_WEEKS * 7)) * daysLeft
+}
+
 export function getNextMilestones(today: string = appTodayIso()): NextMilestone[] {
   const ascending = [...getAllActivities()].sort((a, b) => a.date.localeCompare(b.date))
-  return findNextMilestones(ascending, Number(today.slice(0, 4)))
+  return findNextMilestones(ascending, Number(today.slice(0, 4)), ACTIVITY_COUNT_TIERS, NEXT_DISTANCE_TIERS_KM, today)
 }
 
 export async function getMilestones(today: string = appTodayIso()): Promise<Milestone[]> {
@@ -285,7 +297,7 @@ export async function getMilestones(today: string = appTodayIso()): Promise<Mile
       type: 'streak',
       date: streak.startDate,
       label: t.profile.milestones.streak(streak.weeks),
-      detail: t.profile.milestones.streakDetail,
+      detail: t.profile.milestones.streakDetail(formatDate(streak.startDate, { style: 'bare', year: 'never' })),
     })
   }
 

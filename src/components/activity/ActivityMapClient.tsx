@@ -3,11 +3,10 @@
 import { memo, type ReactNode } from 'react'
 import dynamic from 'next/dynamic'
 
+// Clear while the map's code loads: the page's ground and drawn route show through.
 const ActivityMapDynamic = dynamic(() => import('./ActivityMap'), {
   ssr: false,
-  loading: () => (
-    <div className="h-full w-full animate-pulse bg-muted" />
-  ),
+  loading: () => <div className="h-full w-full" />,
 })
 
 interface Props {
@@ -18,18 +17,9 @@ interface Props {
   onFullscreenChange?: (fullscreen: boolean) => void
   overlay?: ReactNode
   card?: ReactNode
+  attributionClassName?: string
 }
 
-export const ActivityMapClient = memo(function ActivityMapClient({ route, hoverFraction, className, fullscreen, onFullscreenChange, overlay, card }: Props) {
-  return (
-    <ActivityMapDynamic
-      route={route}
-      hoverFraction={hoverFraction}
-      className={className}
-      fullscreen={fullscreen}
-      onFullscreenChange={onFullscreenChange}
-      overlay={overlay}
-      card={card}
-    />
-  )
+export const ActivityMapClient = memo(function ActivityMapClient(props: Props) {
+  return <ActivityMapDynamic {...props} />
 })

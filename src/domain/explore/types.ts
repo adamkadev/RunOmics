@@ -155,6 +155,8 @@ export interface ScoredRoute {
   score: number
   /** Share of the route's length in cells no run has visited, 0–1. */
   newShare: number
+  /** The quartier asked for, completed by this loop: its streets run for the first time over all of them; null with none. */
+  unitGain?: number | null
   /** Share of the route's length on state roads and roads, 0–1. */
   busyShare: number
   /** Share of the route's length on trails, soft ground or steps, 0–1. */

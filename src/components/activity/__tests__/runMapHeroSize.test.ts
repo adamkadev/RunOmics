@@ -6,9 +6,11 @@ import { MAP_PADDING } from '@/lib/routeFrame'
 const hero = readFileSync(path.resolve(__dirname, '../RunMapHero.tsx'), 'utf8')
 
 describe('the run map hero', () => {
-  it("is 3.0's 330 pt tall and frames the route as 3.0 did", () => {
-    expect(hero).toContain('className="relative -mx-4 h-[330px] overflow-hidden')
-    expect(MAP_PADDING.hero).toEqual({ top: 32, right: 24, bottom: 36, left: 24 })
+  it('is 300 pt tall from the screen top on a plain ground, the route on its middle above the 70 pt bottom fade', () => {
+    expect(hero).toContain('-mt-[var(--top-scrim)] h-[300px] overflow-hidden bg-card')
+    expect(hero).toContain('bottom-0 z-10 h-[70px] bg-gradient-to-t from-background')
+    expect(MAP_PADDING.hero).toEqual({ top: 56, right: 24, bottom: 56, left: 24 })
+    expect(MAP_PADDING.hero.top).toBe(MAP_PADDING.hero.bottom)
   })
 
   // So no line shows under the status bar.

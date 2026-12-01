@@ -6,7 +6,9 @@ import type { Milestone, NextMilestone } from '@/application/usecases/GetMilesto
 import type { PbAlert } from '@/application/usecases/GetPbAlerts'
 import type { RecurringRoute } from '@/application/usecases/GetRecurringRoutes'
 import type { ReturnProgress } from '@/application/usecases/GetReturnProgress'
+import type { VdotProfile } from '@/application/usecases/GetVdotProfile'
 import { RecordsLeaderboard } from './RecordsLeaderboard'
+import { VdotProfileCard } from './VdotProfileCard'
 import { RecurringRoutes } from './RecurringRoutes'
 import { ReturnProgressView } from './ReturnProgressView'
 import { MilestonesTimeline, NextUpCard } from '@/components/milestones/MilestonesTimeline'
@@ -15,7 +17,7 @@ import { useToday } from '@/lib/useToday'
 import { useUrlParam } from '@/lib/useUrlParam'
 import { SegmentedTabs, useSegmentedTabs } from '@/components/ui/SegmentedTabs'
 import { StickyBar } from '@/components/ui/StickyBar'
-import { parseRecordTab, recordTabs as tabsFor, type RecordTab } from './recordsView'
+import { parseRecordTab, recordTabs as tabsFor, returnUnderWay, type RecordTab } from './recordsView'
 import { t } from '@/i18n'
 
 interface Props {
@@ -28,14 +30,16 @@ interface Props {
   recurringRoutes: RecurringRoute[]
   returnProgress?: ReturnProgress | null
   today: string
+  hasGoals?: boolean
+  vdotProfile?: VdotProfile | null
 }
 
-export function RecordsClient({ records, topEfforts, predictions, pbAlerts, milestones, nextMilestones, recurringRoutes, returnProgress = null, today: serverToday }: Props) {
+export function RecordsClient({ records, topEfforts, predictions, pbAlerts, milestones, nextMilestones, recurringRoutes, returnProgress = null, today: serverToday, hasGoals = false, vdotProfile = null }: Props) {
   const today = useToday(serverToday)
   const thisYear = Number(today.slice(0, 4))
   // The tab lives in the URL, so /milestones can land on it and a run's page comes back to it.
   const [tabParam, setTabParam] = useUrlParam('tab')
-  const tabIds = tabsFor(returnProgress !== null)
+  const tabIds = tabsFor(returnUnderWay(returnProgress))
   const tab = parseRecordTab(tabParam, tabIds)
   const setTab = (next: RecordTab) => setTabParam(next === 'best' ? null : next)
   const recordTabs = useSegmentedTabs({ ids: tabIds, value: tab, onChange: setTab })
@@ -48,8 +52,8 @@ export function RecordsClient({ records, topEfforts, predictions, pbAlerts, mile
           tabs={recordTabs}
           items={tabIds.map((id) => ({ id, label: s[id] }))}
           label={t.pages.records.title}
-          size="md"
           fill
+          pinned
         />
       </StickyBar>
 
@@ -57,7 +61,8 @@ export function RecordsClient({ records, topEfforts, predictions, pbAlerts, mile
         {tab === 'best' && (
           <div className="space-y-3">
             <PbAlertLine alerts={pbAlerts} />
-            <RecordsLeaderboard records={records} topEfforts={topEfforts} predictions={predictions} />
+            <RecordsLeaderboard records={records} topEfforts={topEfforts} predictions={predictions} hasGoals={hasGoals} />
+            {vdotProfile && <VdotProfileCard profile={vdotProfile} />}
           </div>
         )}
 

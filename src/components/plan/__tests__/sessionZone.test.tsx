@@ -1,6 +1,4 @@
 import { render, screen, within } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
-import { useState } from 'react'
 import { describe, expect, it } from 'vitest'
 import type { PlannedWorkout } from '@/domain/activity/types'
 import type { PlanRun } from '../planRun'
@@ -12,7 +10,7 @@ import { WeekView } from '../WeekView'
 const TODAY = '2026-09-09'
 
 function activity(overrides: Partial<PlanRun> & Pick<PlanRun, 'id' | 'date' | 'type'>): PlanRun {
-  return { description: '', distanceKm: 8, durationSeconds: 2_400, paceSecPerKm: 300, avgHeartRate: 160, zonePercents: [], shownType: overrides.type, ...overrides }
+  return { description: '', distanceKm: 8, durationSeconds: 2_400, paceSecPerKm: 300, avgHeartRate: 160, shownType: overrides.type, ...overrides }
 }
 
 // A Garmin workout named after one type and typed as another.
@@ -24,15 +22,12 @@ const PLANNED: PlannedWorkout[] = [
 const RUNS = [activity({ id: 'a1', date: '2026-09-07', type: 'Tempo' }), activity({ id: 'a2', date: '2026-09-08', type: 'Threshold' })]
 
 function Week({ byDate }: { byDate: Map<string, PlanRun[]> }) {
-  const [selected, setSelected] = useState(TODAY)
   return (
     <WeekView
       weekStart={new Date(2026, 8, 7)}
       byDate={byDate}
       byDatePlanned={new Map(PLANNED.map((p) => [p.date, p]))}
       coaching={null}
-      selectedDate={selected}
-      onSelectDate={setSelected}
       today={TODAY}
       atPresent
       onToday={() => {}}
@@ -77,16 +72,14 @@ describe('one session colour across the week', () => {
 
     const bars = [...container.querySelectorAll<HTMLElement>('[data-bar-state="planned"], [data-bar-state="done"]')]
     const types = [...RUNS.map((r) => r.type), ...PLANNED.map((p) => p.type)]
-    expect(bars.map((bar) => bar.style.background)).toEqual(types.map((type) => zoneColor(sessionZone({ type }))))
+    expect(bars.map((bar) => (bar.dataset.barState === 'planned' ? bar.style.borderColor : bar.style.background))).toEqual(types.map((type) => zoneColor(sessionZone({ type }))))
   })
 
-  it('names the contradicting session after its type, not its label', async () => {
-    const user = userEvent.setup()
+  it('names the contradicting session after its type, not its label', () => {
     renderWeek()
 
-    await user.click(screen.getByTestId('day-2026-09-10'))
-    const card = screen.getByTestId(/^plan-workout-garmin:2026-09-10/)
-    expect(within(card).getByRole('heading').textContent).toBe(t.activityTypes.VO2Max)
-    expect(within(card).queryByText(/Threshold/)).not.toBeInTheDocument()
+    const row = screen.getByTestId('day-2026-09-10')
+    expect(within(row).getByTestId('agenda-title').textContent).toBe(t.activityTypes.VO2Max)
+    expect(within(row).queryByText(/Threshold/)).not.toBeInTheDocument()
   })
 })

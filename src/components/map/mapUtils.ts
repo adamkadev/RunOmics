@@ -1,21 +1,26 @@
-import type { ActivityType } from "@/domain/activity/types";
+import { FILTER_GROUPS, type FilterGroup } from "@/components/activities/activityFilter";
+
+/** The Activities list's chips: Easy, Workouts, Races, "All" being none ticked. */
+export type RunGroup = Exclude<FilterGroup, "all">;
+export const RUN_GROUPS: readonly RunGroup[] = ["easy", "workouts", "races"];
 import type { RouteMeta, RouteCluster } from "@/application/usecases/GetAllRoutes";
 import { distanceKm, median, round } from "@/lib/math";
 import { t } from "@/i18n";
-import { formatDecimal, formatNumber } from "@/lib/formatters";
+import { formatDecimal } from "@/lib/formatters";
+import type { LngLatBounds } from "@/lib/routeFrame";
 
 /** None ticked is "All". */
 export interface HeatFilters {
   years: readonly string[];
-  types: readonly ActivityType[];
+  types: readonly RunGroup[];
 }
 
 export const NO_HEAT_FILTERS: HeatFilters = { years: [], types: [] };
 
-export function matchesFilters(meta: RouteMeta | undefined, filters: HeatFilters): boolean {
+export function matchesFilters(meta: Pick<RouteMeta, 'kind' | 'year'> | undefined, filters: HeatFilters): boolean {
   if (!meta) return false;
   if (filters.years.length > 0 && !filters.years.includes(meta.year)) return false;
-  if (filters.types.length > 0 && !filters.types.includes(meta.type)) return false;
+  if (filters.types.length > 0 && !filters.types.some((group) => (FILTER_GROUPS[group] as readonly string[]).includes(meta.kind))) return false;
   return true;
 }
 
@@ -35,13 +40,15 @@ export function computeAreaTerritory(
   cluster: RouteCluster,
   routeMeta: RouteMeta[],
   routes: [number, number][][],
-  filters: HeatFilters
+  filters: HeatFilters,
+  untracked: readonly Pick<RouteMeta, 'kind' | 'year' | 'distanceKm'>[] = []
 ): AreaTerritory | null {
   const clusterIndices = cluster.routeIndices.filter((i) => matchesFilters(routeMeta[i], filters));
   if (clusterIndices.length === 0) return null;
 
   const clusterKm = clusterIndices.reduce((sum, i) => sum + (routeMeta[i]?.distanceKm ?? 0), 0);
-  const totalKm = routeMeta.reduce((sum, m) => sum + (matchesFilters(m, filters) ? m.distanceKm : 0), 0);
+  // Of all the running, tracked or not: the page's subtitle counts the treadmill too.
+  const totalKm = [...routeMeta, ...untracked].reduce((sum, m) => sum + (matchesFilters(m, filters) ? m.distanceKm : 0), 0);
   if (totalKm <= 0) return null;
 
   const traces = clusterIndices
@@ -69,23 +76,27 @@ export function reachKm(km: number): number {
   return km <= 1 ? 1 : Math.ceil(km * 10) / 10;
 }
 
-export function reachLabel(km: number): string {
-  return `${formatNumber(reachKm(km))} ${t.units.km}`;
-}
-
 export interface AreaRow {
   idx: number;
   runs: number;
   km: number;
   sharePercent: number;
+  /** The unrounded share, so a folded row adds its areas before it rounds. */
+  share: number;
 }
 
-export function areaRows(clusters: RouteCluster[], routeMeta: RouteMeta[], filters: HeatFilters): AreaRow[] {
+export function areaRows(
+  clusters: RouteCluster[],
+  routeMeta: RouteMeta[],
+  filters: HeatFilters,
+  untracked: readonly Pick<RouteMeta, 'kind' | 'year' | 'distanceKm'>[] = []
+): AreaRow[] {
   const perArea = clusters.map((c, idx) => {
     const indices = c.routeIndices.filter((i) => matchesFilters(routeMeta[i], filters));
     return { idx, runs: indices.length, km: indices.reduce((s, i) => s + (routeMeta[i]?.distanceKm ?? 0), 0) };
   });
-  const totalKm = perArea.reduce((s, a) => s + a.km, 0);
+  // The area card's own total, so a row and the card never round to two shares.
+  const totalKm = [...routeMeta, ...untracked].reduce((sum, m) => sum + (matchesFilters(m, filters) ? m.distanceKm : 0), 0);
   return perArea
     .filter((a) => a.runs > 0)
     .sort((a, b) => b.km - a.km)
@@ -94,11 +105,45 @@ export function areaRows(clusters: RouteCluster[], routeMeta: RouteMeta[], filte
       runs: a.runs,
       km: Math.round(a.km),
       sharePercent: totalKm > 0 ? round((a.km / totalKm) * 100, 0) : 0,
+      share: totalKm > 0 ? a.km / totalKm : 0,
     }));
 }
 
 /** % of km from which an area gets its own row in the list. */
 export const OWN_ROW_SHARE = 10;
+
+/** The areas other than the one shown: the big ones on their own rows, the rest folded into one unless it is a single area. */
+export function otherAreas(rows: readonly AreaRow[], selectedIdx: number): { own: AreaRow[]; folded: AreaRow[]; foldedShare: number } {
+  const others = rows.filter((r) => r.idx !== selectedIdx);
+  let own = others.filter((r) => r.sharePercent >= OWN_ROW_SHARE);
+  if (own.length === 0) own = others.slice(0, 1);
+  let folded = others.filter((r) => !own.includes(r));
+  if (folded.length < 2) {
+    own = others;
+    folded = [];
+  }
+  return { own, folded, foldedShare: folded.reduce((sum, r) => sum + r.share, 0) };
+}
+
+export type SheetSnap = "down" | "first" | "full";
+
+/** Where a released sheet settles: the height closest to where the finger left it, ties to the one it started from. */
+export function nearestSnap(visiblePx: number, heights: Record<SheetSnap, number>, from: SheetSnap): SheetSnap {
+  const order: SheetSnap[] = [from, ...(["down", "first", "full"] as const).filter((s) => s !== from)];
+  return order.reduce((best, s) => (Math.abs(heights[s] - visiblePx) < Math.abs(heights[best] - visiblePx) ? s : best), from);
+}
+
+/** A run is in view when one of its points is: a sample every few points is enough at a city's zoom. */
+export function runsInView(routes: readonly ([number, number][] | undefined)[], indices: readonly number[], view: LngLatBounds | null, step = 4): number[] {
+  if (!view) return [];
+  const inside = ([lon, lat]: [number, number]) => lon >= view.minLon && lon <= view.maxLon && lat >= view.minLat && lat <= view.maxLat;
+  return indices.filter((i) => {
+    const route = routes[i];
+    if (!route?.length) return false;
+    for (let k = 0; k < route.length; k += step) if (inside(route[k]!)) return true;
+    return inside(route[route.length - 1]!);
+  });
+}
 
 
 export function coordLabel(c: RouteCluster): string {

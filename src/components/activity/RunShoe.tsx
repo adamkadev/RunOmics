@@ -20,7 +20,7 @@ export interface ShoeOption {
 interface Props {
   activityId: string
   /** The shoe the figures count this run toward, as of the last sync. */
-  shoe: (ShoeOption & { source?: 'choice' | 'default' }) | null
+  shoe: (ShoeOption & { source?: 'choice' }) | null
   /** The active shoes the owner can pick from; empty for an athlete without any. */
   options: ShoeOption[]
   /** Where a visitor changes the shoe: the run in Garmin Connect, when it has one there. */
@@ -88,7 +88,7 @@ export function RunShoe({ activityId, shoe, options, garminUrl }: Props) {
           className={cn(RUN_CHIP_CLASS, !shown && 'font-medium text-accent-text')}
           data-testid="run-shoe"
         >
-          <span className="truncate">{shown ? shown.name : s.add}</span>
+        <span className="truncate">{shown ? shown.name : s.add}</span>
         </button>
         {open && (
           <RunShoeSheet

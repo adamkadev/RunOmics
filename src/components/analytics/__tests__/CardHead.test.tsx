@@ -15,7 +15,7 @@ describe('a card head', () => {
     expect(row.className).toContain('justify-between')
     expect(caption.className).not.toMatch(/\bml-auto\b|\btext-right\b/)
     expect(caption.className).toContain('text-left')
-    expect(caption.className).toContain('text-[13px]')
+    expect(caption.className).toContain('text-xs')
     expect(caption.className).toContain('text-muted-foreground')
   })
 

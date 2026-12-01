@@ -14,13 +14,7 @@ vi.mock('../RunPlace', () => ({ RunPlace: () => null }))
 vi.mock('@/lib/firebaseConfig', () => ({ isClientFirebaseConfigured: false }))
 vi.mock('@/lib/useOwnerAuth', () => ({ useOwnerAuth: () => ({ isOwner: true }) }))
 
-// jsdom lays nothing out, so whether the tabs are pinned, and where they rest, are set here.
-const strip = vi.hoisted(() => ({ pinned: false, restingTop: 0 }))
-vi.mock('@/lib/useStuck', () => ({
-  isStuck: () => strip.pinned,
-  restingTop: () => strip.restingTop,
-  useStuck: () => false,
-}))
+vi.mock('@/lib/useStuck', () => ({ useStuck: () => false }))
 
 const { ActivityDetailClient } = await import('../ActivityDetailClient')
 
@@ -46,6 +40,7 @@ function renderDetail(props: Partial<DetailProps> = {}) {
       name="Threshold run"
       dateLabel="Sun, Oct 18"
       aiVerdict={null}
+      verdictTone="positive"
       dynamicsBaseline={null}
       {...props}
     />,
@@ -54,84 +49,63 @@ function renderDetail(props: Partial<DetailProps> = {}) {
 
 describe('ActivityDetailClient', () => {
   afterEach(() => {
-    window.history.replaceState(null, '', '/')
-    strip.pinned = false
-    strip.restingTop = 0
     vi.restoreAllMocks()
   })
 
-  it('keeps the run in reading order: map, title, stats, verdict, tabs', () => {
-    const { container } = renderDetail({ activity: { ...ACTIVITY, route: [[6.17, 49.12], [6.18, 49.13]] } as ActivityDetailView })
+  it('keeps the run in reading order: map, title, stats, verdict, section links', () => {
+    const { container } = renderDetail({ activity: { ...ACTIVITY, route: [[6.17, 49.12], [6.18, 49.13]] } as ActivityDetailView, name: '3 × 8′ @ 4:25' })
     const order = ['run-hero', 'activity-subtitle', 'run-stats', 'run-verdict', 'sticky-bar'].map((id) => screen.getByTestId(id))
     for (let i = 1; i < order.length; i++) {
       expect(order[i - 1]!.compareDocumentPosition(order[i]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     }
-    expect(container.querySelector('h1')!.textContent).toBe('Threshold run')
+    expect(container.querySelector('h1')!.textContent).toBe('3 × 8′ @ 4:25')
     expect(screen.getByTestId('activity-subtitle').textContent).toContain(`${t.activityTypes.Threshold}·Sun, Oct 18`)
   })
 
   it('leaves the type to its dot when the title is the type alone', () => {
-    renderDetail({ activity: { ...ACTIVITY, type: 'Tempo' } as ActivityDetailView, name: 'Base', shownType: 'Base' })
+    renderDetail({ activity: { ...ACTIVITY, type: 'Tempo' } as ActivityDetailView, name: t.activityTypes.Base, shownType: 'Base' })
     const line = screen.getByTestId('activity-subtitle').textContent ?? ''
     expect(line.startsWith('Sun, Oct 18')).toBe(true)
     expect(line).not.toContain(t.activityTypes.Tempo)
   })
 
+  it('leaves the type out where the title starts with it', () => {
+    renderDetail()
+    expect(screen.getByTestId('activity-subtitle').textContent).not.toContain(`${t.activityTypes.Threshold}·`)
+  })
+
   it("names the session's type over the title where it is not the watch's", () => {
-    renderDetail({ activity: { ...ACTIVITY, type: 'Tempo' } as ActivityDetailView, shownType: 'Threshold' })
+    renderDetail({ activity: { ...ACTIVITY, type: 'Tempo' } as ActivityDetailView, name: '3 × 8′ @ 4:25', shownType: 'Threshold' })
     expect(screen.getByTestId('activity-subtitle').textContent).toContain(`${t.activityTypes.Threshold}·Sun, Oct 18`)
     expect(screen.getByTestId('activity-subtitle').textContent).not.toContain(t.activityTypes.Tempo)
   })
 
-  it('shows the four numbers once, as a four-column strip', () => {
-    strip.pinned = true
+  it('shows the four numbers once on one line, each with its unit beside it', () => {
     renderDetail()
     const stats = screen.getByTestId('run-stats')
-    expect(stats.textContent).toBe(
-      `${formatDistance(6.11)}${t.units.km}${t.activity.stats.distance}25:24${t.units.min}${t.activity.stats.duration}4:10${t.units.perKm}${t.activity.stats.pace}115${t.units.bpm}${t.activity.stats.avgHr}`,
-    )
-    expect(stats.className).toContain('grid-cols-[repeat(4,minmax(0,1fr))]')
-    expect(stats.className).toContain('gap-x-2')
-    expect(screen.queryByTestId('run-summary')).toBeNull()
-    expect(screen.getAllByText(t.activity.stats.distance)).toHaveLength(1)
+    expect(stats.textContent).toBe(`${formatDistance(6.11)}${t.units.km}25:24${t.activity.stats.time}4:10${t.units.perKm}115${t.units.bpm}`)
+    expect(stats.className).toContain('items-baseline')
+    expect(stats.querySelectorAll('[data-stat-label]')).toHaveLength(3)
   })
 
   it('reads a run of an hour or more to the minute, as the share card does', () => {
     renderDetail({ activity: { ...ACTIVITY, durationSeconds: 5_270 } })
     const time = screen.getByTestId('run-stats').querySelectorAll<HTMLElement>('[data-stat-value]')[1]!
 
-    expect(time.textContent).toBe(`1:28${t.units.hour}`)
+    expect(time.textContent).toBe('1:28')
   })
 
-  it('puts every value in one fixed row and every label in the next', () => {
-    renderDetail()
-    const stats = screen.getByTestId('run-stats')
-    expect(stats.className).toContain('grid-rows-[44px_auto]')
-    expect(stats.className).toContain('grid-flow-col')
-    expect(stats.className).not.toContain('items-center')
-    const values = [...stats.querySelectorAll<HTMLElement>('[data-stat-value]')]
-    const labels = [...stats.querySelectorAll<HTMLElement>('[data-stat-label]')]
-    expect(values).toHaveLength(4)
-    expect(labels.map((l) => l.textContent)).toEqual([t.activity.stats.distance, t.activity.stats.duration, t.activity.stats.pace, t.activity.stats.avgHr])
-    for (const value of values) {
-      expect(value.className).toMatch(/\bh-8\b/)
-      expect(value.className).toContain('leading-8')
-      expect(value.className).toContain('self-end')
-      expect(value.className).toContain('text-[length:min(28px,')
-      expect(value.nextElementSibling?.hasAttribute('data-stat-label')).toBe(true)
-    }
-    expect(values[0]!.querySelector('span')!.className).toContain('leading-none')
-    expect(labels[0]!.className).toContain('text-[15px]')
-  })
-
-  it('reads Effort, conditions, shoe and note as chips in the verdict card', () => {
+  it('reads Effort, shoe and note as chips in the verdict card, and the weather as one chip on the map', () => {
     const weather = { tempC: 18, apparentTempC: 18, humidityPct: 60, windKph: 2, windDirDeg: 0, precipitationMm: 0, code: 0 }
     renderDetail({ activity: { ...ACTIVITY, rpe: 1, weather } as ActivityDetailView, shoe: { gearId: 'v1', name: 'Vomero Plus', dotColor: '#fff' } })
     const chips = within(screen.getByTestId('run-chips'))
     expect(chips.getByTestId('run-effort').textContent).toBe(t.activities.row.rpeValue(1))
-    expect(chips.getAllByTestId('run-conditions').map((chip) => chip.textContent)).toEqual(['Clear sky · 18°C', 'wind 2 km/h N'])
     expect(chips.getByTestId('run-shoe').textContent).toBe('Vomero Plus')
     expect(chips.getByTestId('note-row')).toBeInTheDocument()
+    expect(chips.queryByTestId('run-conditions')).toBeNull()
+    const conditions = within(screen.getByTestId('run-hero')).getByTestId('run-conditions')
+    expect(conditions.textContent).toBe(`18°2 ${t.units.kmh} N`)
+    expect(conditions).toHaveAccessibleName('Clear sky · 18°C · Wind 2 km/h N')
   })
 
   it('hides conditions without weather', () => {
@@ -169,46 +143,69 @@ describe('ActivityDetailClient', () => {
     expect(screen.getByTestId('run-effort').textContent).toBe(`${t.activity.effort.label} ${t.activity.effort.notLogged}`)
   })
 
-  // Going back to the run must land on the tab it was left on, not Overview.
-  it('keeps the selected tab in ?tab=', () => {
-    renderDetail()
+  it('links the sections it has from a sticky row, in reading order, all mounted at once', () => {
+    const activity = { ...ACTIVITY, bestEfforts: { '5k': 1_200 }, hrZones: [{ zone: 2, percent: 60 }, { zone: 3, percent: 40 }] } as unknown as ActivityDetailView
+    renderDetail({ activity, footer: <nav data-testid="footer" /> })
 
-    act(() => screen.getByRole('tab', { name: t.activity.tabs.charts }).click())
-    expect(window.location.search).toBe('?tab=charts')
-    expect(screen.getByRole('tab', { name: t.activity.tabs.charts })).toHaveAttribute('aria-selected', 'true')
-  })
-
-  it("ends every tab's panel with the footer, so a short tab's height falls below it", () => {
-    renderDetail({ footer: <nav data-testid="footer" /> })
-    for (const name of [t.activity.tabs.overview, t.activity.tabs.charts]) {
-      act(() => screen.getByRole('tab', { name }).click())
-      expect(screen.getByTestId('activity-panel').lastElementChild).toBe(screen.getByTestId('footer'))
+    const nav = within(screen.getByTestId('section-nav'))
+    expect(nav.getAllByRole('link').map((link) => link.textContent)).toEqual([
+      t.activity.tabs.intervals,
+      t.activity.tabs.zones,
+      t.activity.tabs.efforts,
+      t.activity.tabs.charts,
+    ])
+    for (const name of [t.activity.tabs.intervals, t.activity.tabs.zones, t.activity.tabs.efforts, t.activity.tabs.charts]) {
+      expect(screen.getByRole('region', { name })).toBeInTheDocument()
     }
+    expect(screen.getByTestId('best-efforts')).toBeInTheDocument()
   })
 
-  it('opens the Overview with the best efforts when the run holds a ranked one, and ends it with them otherwise', () => {
-    const activity = { ...ACTIVITY, bestEfforts: { '5k': 1_200 } } as ActivityDetailView
-    const extras = <div data-testid="extras" />
-    const before = (a: Element, b: Element) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
-
-    const { unmount } = renderDetail({ activity, extras, qualifiedEfforts: [{ key: '5k', label: '5K', rank: 2 }] })
-    expect(before(screen.getByTestId('best-efforts'), screen.getByTestId('extras'))).toBe(true)
-    unmount()
-
-    renderDetail({ activity, extras, qualifiedEfforts: [] })
-    expect(before(screen.getByTestId('extras'), screen.getByTestId('best-efforts'))).toBe(true)
-  })
-
-  it('opens on the tab the URL names', () => {
-    window.history.replaceState(null, '', '/activities/a1?tab=intervals')
+  it('scrolls to a section from its link and marks it current', () => {
+    const scrollIntoView = vi.fn()
+    Element.prototype.scrollIntoView = scrollIntoView
     renderDetail()
 
-    expect(screen.getByRole('tab', { name: t.activity.tabs.intervals })).toHaveAttribute('aria-selected', 'true')
+    act(() => screen.getByRole('link', { name: t.activity.tabs.charts }).click())
+    expect(scrollIntoView).toHaveBeenCalled()
+    expect(screen.getByRole('link', { name: t.activity.tabs.charts })).toHaveAttribute('aria-current', 'true')
   })
 
-  // So a tab switch never moves the page under the hero.
-  it('keeps the map, title, numbers and verdict above every tab', () => {
-    window.history.replaceState(null, '', '/activities/a1?tab=intervals')
+  it('puts the efforts and the extras in the Efforts section', () => {
+    const activity = { ...ACTIVITY, bestEfforts: { '5k': 1_200 } } as ActivityDetailView
+    renderDetail({ activity, extras: <div data-testid="extras" /> })
+
+    const efforts = within(screen.getByRole('region', { name: t.activity.tabs.efforts }))
+    expect(efforts.getByTestId('best-efforts')).toBeInTheDocument()
+    expect(efforts.getByTestId('extras')).toBeInTheDocument()
+  })
+
+  it('leads with the reps against their target, the verdict explanation under its headline', () => {
+    const rep = (n: number) => [
+      { type: 'interval_active', durationSec: 480, distanceM: 1_900, avgSpeedMs: 1_900 / 480, avgHr: 160 + n, laps: [] },
+      { type: 'interval_recovery', durationSec: 120, distanceM: 300, avgSpeedMs: 2.5, avgHr: 130, laps: [] },
+    ]
+    const activity = { ...ACTIVITY, splits: [...rep(1), ...rep(2), ...rep(3)] } as unknown as ActivityDetailView
+    renderDetail({ activity, plannedRepPace: { min: 245, max: 255 }, aiVerdict: { headline: 'Even reps', body: 'They held.' } })
+
+    const links = within(screen.getByTestId('section-nav')).getAllByRole('link')
+    expect(links[0]!.textContent).toBe(t.activity.tabs.reps)
+    const reps = within(screen.getByRole('region', { name: t.activity.tabs.reps }))
+    expect(reps.getAllByTestId('rep-row')).toHaveLength(3)
+    expect(reps.queryByTestId('run-verdict-body')).toBeNull()
+    expect(within(screen.getByTestId('run-verdict')).getByTestId('run-verdict-body').textContent).toBe('They held.')
+  })
+
+  it("keeps a Base run's intervals in its splits", () => {
+    const rep = { type: 'interval_active', durationSec: 360, distanceM: 700, avgSpeedMs: 700 / 360, avgHr: 150, laps: [] }
+    const walk = { type: 'interval_recovery', durationSec: 60, distanceM: 80, avgSpeedMs: 1.3, avgHr: 140, laps: [] }
+    const activity = { ...ACTIVITY, type: 'Base', splits: [rep, walk, rep, walk, rep], paceSamples: [500, 510, 490] } as unknown as ActivityDetailView
+    renderDetail({ activity, name: 'Footing', plannedRepPace: { min: 470, max: 525 }, aiVerdict: { headline: 'Good run', body: 'The pace held.' } })
+
+    expect(screen.queryByRole('region', { name: t.activity.tabs.reps })).toBeNull()
+    expect(within(screen.getByTestId('run-verdict')).getByTestId('run-verdict-body').textContent).toBe('The pace held.')
+  })
+
+  it('keeps the map, title, numbers and verdict above the sections', () => {
     renderDetail({ activity: { ...ACTIVITY, route: [[6.17, 49.12], [6.18, 49.13]] } as ActivityDetailView })
 
     expect(screen.getByRole('heading', { name: 'Threshold run' })).toBeInTheDocument()
@@ -230,7 +227,7 @@ describe('ActivityDetailClient', () => {
     expect(hero.getByTestId('map').hasAttribute('data-fullscreen')).toBe(true)
     expect(hero.getByTestId('map').textContent).toContain('Threshold runSun, Oct 18')
     expect(hero.getByTestId('map-card-stats').textContent).toBe(
-      `${formatDistance(6.11)}${t.units.km}${t.activity.map.stats.distance}25:24${t.units.min}${t.activity.map.stats.time}4:10${t.units.perKm}${t.activity.map.stats.pace}+64${t.units.m}${t.activity.map.stats.elevation}`,
+      `${formatDistance(6.11)}${t.units.km}${t.activity.map.stats.distance}25:24${t.activity.map.stats.time}4:10${t.units.perKm}${t.activity.map.stats.pace}+64${t.units.m}${t.activity.map.stats.elevation}`,
     )
   })
 
@@ -240,36 +237,11 @@ describe('ActivityDetailClient', () => {
     expect(screen.getByText(t.activity.map.noTrace)).toBeInTheDocument()
   })
 
-  it('keeps pinned tabs pinned across a switch, the new tab from its top', () => {
-    const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
-    strip.pinned = true
-    strip.restingTop = 480
-    renderDetail()
-
-    act(() => screen.getByRole('tab', { name: t.activity.tabs.intervals }).click())
-    expect(scrollTo).toHaveBeenLastCalledWith({ top: 480, behavior: 'instant' })
-  })
-
-  it('makes the panel tall enough for the strip to pin on a short tab', () => {
-    renderDetail()
-    act(() => screen.getByRole('tab', { name: t.activity.tabs.intervals }).click())
-    expect(screen.getByTestId('activity-panel').className).toContain('max-lg:min-h-[calc(100dvh')
-  })
-
-  it('leaves the page where it is on a switch lower down that hides nothing', () => {
-    const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
-    strip.restingTop = 480
-    renderDetail()
-
-    act(() => screen.getByRole('tab', { name: t.activity.tabs.intervals }).click())
-    expect(scrollTo).not.toHaveBeenCalled()
-  })
-
-  it('heads the verdict with one accent label: how it went and what it was', () => {
+  it('heads the verdict with one status label: how it went and what it was', () => {
     renderDetail({ activity: { ...ACTIVITY, rpe: 7 } as ActivityDetailView })
 
     const session = t.activity.verdict.headline.positive(t.activityTypes[ACTIVITY.type])
-    const eyebrow = screen.getByText(`${t.activity.verdict.eyebrow.positive} · ${session}`)
-    expect(eyebrow.getAttribute('style')).toContain('--accent-text')
+    const eyebrow = screen.getByText(session)
+    expect(eyebrow.getAttribute('style')).toContain('var(--pos)')
   })
 })

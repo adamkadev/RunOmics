@@ -82,42 +82,45 @@ describe('SettingsClient owner gate', () => {
   it('offers sign-in when signed out', async () => {
     renderSettings()
 
-    expect(await screen.findByText(t.settings.auth.signIn)).toBeInTheDocument()
+    expect(await screen.findByText(t.settings.auth.signInRow)).toBeInTheDocument()
     expect(screen.queryByTestId('notifications-form')).not.toBeInTheDocument()
   })
 
   it('signs in on a private site through the sign-in page, then comes back', async () => {
     render(<SettingsClient lastSyncedAt={null} activityCount={0} privateSite />)
-    fireEvent.click(await screen.findByText(t.settings.auth.signIn))
+    fireEvent.click(await screen.findByText(t.settings.auth.signInRow))
 
     expect(replacePage).toHaveBeenCalledWith('/sign-in?next=%2Fsettings')
   })
 
-  it('groups the page into Appearance, Profile, Data and Notifications, even signed out', async () => {
+  it('signed out, opens on the sign-in row, then Appearance, From your watch and the rows that need an account', async () => {
     renderSettings()
-    await screen.findByText(t.settings.auth.signIn)
+    await screen.findByText(t.settings.auth.signInRow)
 
+    const account = screen.getByTestId('account-card')
+    expect(account.textContent).toBe(`${t.settings.auth.signInRow}${t.settings.auth.signInHint}${t.settings.auth.provider}`)
+    expect(account.className).not.toContain('accent')
+    expect(screen.getByTestId('export-row').textContent).toContain(t.settings.rowAction.needsAccount)
+    expect(screen.getByTestId('notifications-row').textContent).toContain(t.settings.rowAction.needsAccount)
+    expect(screen.getByTestId('export-row').parentElement).toBe(screen.getByTestId('notifications-row').parentElement)
     const sections = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)
     expect(sections).toEqual([
       t.settings.sections.appearance,
-      t.settings.sections.profile,
-      t.settings.sections.data,
-      t.settings.sections.notifications,
+      t.settings.sections.watch,
+      t.settings.sections.account,
     ])
     const appearance = screen.getByTestId('settings-appearance').textContent!
     expect(appearance.indexOf(t.settings.appearance.themeLabel)).toBeLessThan(appearance.indexOf(t.settings.accent.title))
     expect(appearance).toContain(t.settings.accent.caption)
     expect(screen.getByTestId('garmin-row').textContent).toContain(t.settings.dataSource.garmin)
-    expect(screen.getByTestId('garmin-connected').className).toContain('text-[var(--pos)]')
+    expect(screen.getByTestId('garmin-connected').className).toContain('text-[var(--warn)]')
     // The sync is the owner's: signed out there is no Sync.
     expect(screen.queryByText(t.settings.sync.action)).not.toBeInTheDocument()
     expect(screen.getAllByText(new RegExp(t.common.runs(12))).length).toBeGreaterThan(0)
-    expect(screen.getByText(t.settings.auth.signInToManage)).toBeInTheDocument()
     expect(screen.getByText(t.settings.dataExport.title)).toBeInTheDocument()
-    expect(screen.getByText(t.settings.rowAction.signIn)).toBeInTheDocument()
   })
 
-  it('draws the owner\'s height and weight as read-only facts, fetched after sign-in, then the row to Athlete & zones', async () => {
+  it('draws the owner\'s height and weight as read-only facts, fetched after sign-in, then the heart rate, under one footnote', async () => {
     mockUser = signedIn(OWNER_EMAIL, { owner: true })
     authorizedFetch.mockResolvedValue(Response.json({ heightCm: 178, weightKg: 70 }))
     render(<SettingsClient lastSyncedAt={null} activityCount={0} zones={{ lthrBpm: 179, maxHrBpm: 200 }} />)
@@ -130,25 +133,20 @@ describe('SettingsClient owner gate', () => {
     for (const value of values) expect(value.className).toContain('text-muted-foreground')
     expect(profile.textContent).not.toContain('BMI')
 
-    const athlete = screen.getByTestId('athlete-zones-row')
-    expect(athlete.getAttribute('href')).toBe('/athlete')
-    expect(athlete.textContent).toBe(`${t.pages.athlete.title}LTHR 179 · Max 200`)
-    const garmin = within(profile).getByRole('link', { name: t.settings.profile.readOnly })
-    expect(garmin.getAttribute('href')).toBe(GARMIN_CONNECT_URL)
-    expect(garmin.className).toContain('hit-44')
-    expect(garmin.className).toContain('text-[13px]')
-    expect(garmin.className).toContain('text-muted-foreground')
-    expect(garmin.className).not.toContain('accent')
+    const zones = screen.getByTestId('profile-zones')
+    expect(zones.getAttribute('href')).toBe('/athlete')
+    expect(zones.textContent).toBe(`${t.settings.profile.heartRate}max 200 · threshold 179`)
+    expect(screen.getByTestId('profile-read-only').textContent).toBe(t.settings.profile.readOnly)
   })
 
-  it('shows a signed-out viewer no height or weight, and asks the server for none', async () => {
+  it('shows a signed-out viewer the watch and its heart rate in one group, no height or weight, and asks the server for none', async () => {
     render(<SettingsClient lastSyncedAt={null} activityCount={0} zones={{ lthrBpm: 179, maxHrBpm: 200 }} />)
-    await screen.findByText(t.settings.auth.signIn)
+    await screen.findByText(t.settings.auth.signInRow)
     expect(within(screen.getByTestId('settings-profile')).queryAllByTestId('profile-value')).toEqual([])
-    expect(screen.getByTestId('athlete-zones-row')).toBeInTheDocument()
+    expect(screen.getByTestId('profile-zones')).toBeInTheDocument()
     expect(authorizedFetch).not.toHaveBeenCalled()
-    // data-row-thumb: the separator under the row starts under its text.
-    expect(screen.getByTestId('garmin-row').hasAttribute('data-row-thumb')).toBe(true)
+    expect(screen.getByTestId('garmin-row').getAttribute('href')).toBe(GARMIN_CONNECT_URL)
+    expect(screen.getByTestId('garmin-row').parentElement).toBe(screen.getByTestId('profile-zones').parentElement)
   })
 
   it('lays every grouped row out as the group\'s own child, with no lines of its own', async () => {
@@ -165,22 +163,22 @@ describe('SettingsClient owner gate', () => {
     const profile = within(screen.getByTestId('settings-profile')).getAllByTestId('profile-value').map((v) => v.closest('dl')!)
     const group = profile[0]!.parentElement!
     expect(group.className).toContain('inset-group')
-    expect([...group.children]).toEqual([...profile, screen.getByTestId('athlete-zones-row')])
+    expect([...group.children]).toEqual([...profile, screen.getByTestId('profile-zones')])
   })
 
-  it('names only the heart rate Garmin has on the Athlete & zones row', () => {
-    expect(zonesSummary({ lthrBpm: 179, maxHrBpm: 200 })).toBe('LTHR 179 · Max 200')
-    expect(zonesSummary({ maxHrBpm: 200 })).toBe('Max 200')
+  it('names only the heart rate Garmin has on the heart rate row', () => {
+    expect(zonesSummary({ lthrBpm: 179, maxHrBpm: 200 })).toBe('max 200 · threshold 179')
+    expect(zonesSummary({ maxHrBpm: 200 })).toBe('max 200')
     expect(zonesSummary({})).toBeNull()
     expect(zonesSummary(undefined)).toBeNull()
   })
 
   it('ends on the build line signed in and signed out', async () => {
     const { unmount } = renderSettings()
-    await screen.findByText(t.settings.auth.signIn)
+    await screen.findByText(t.settings.auth.signInRow)
     const out = screen.getByTestId('build-info')
     expect(out.textContent).toMatch(/^RunOmics /)
-    const last = screen.getByRole('heading', { name: t.settings.sections.notifications }).closest('section')!
+    const last = screen.getByRole('heading', { name: t.settings.sections.account }).closest('section')!
     expect(last.compareDocumentPosition(out) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     unmount()
 

@@ -1,19 +1,30 @@
 import type { ConsistencyRun } from '@/application/usecases/GetConsistencyData'
 import type { CrossTrainingEntry } from '@/domain/activity/crossTraining'
-import { WEEKLY_RUN_TARGET } from '@/domain/training/weeklyRunTarget'
+import { weeklyRunTarget } from '@/lib/profile'
 
-/** In the URL as ?range=. */
-export type ConsistencyRange = '3m' | '6m' | '1y'
+/** In the URL as ?range=. `since` is a return's own window, from the first week run after a break. */
+export type ConsistencyRange = 'since' | '3m' | '6m' | '1y'
 export const CONSISTENCY_RANGES: readonly ConsistencyRange[] = ['3m', '6m', '1y']
 export const DEFAULT_RANGE: ConsistencyRange = '6m'
 /** The weeks done each window counts, the week under way drawn after them. */
-export const RANGE_WEEKS: Record<ConsistencyRange, number> = { '3m': 13, '6m': 26, '1y': 52 }
+export const RANGE_WEEKS: Record<Exclude<ConsistencyRange, 'since'>, number> = { '3m': 13, '6m': 26, '1y': 52 }
 
-export function parseRange(value: string | null | undefined): ConsistencyRange {
-  return CONSISTENCY_RANGES.find((range) => range === value) ?? DEFAULT_RANGE
+/** After a break its own window comes first and opens the page: the others fold the break. */
+export function rangesFor(sinceReturn: boolean): { ranges: readonly ConsistencyRange[]; fallback: ConsistencyRange } {
+  return sinceReturn ? { ranges: ['since', ...CONSISTENCY_RANGES], fallback: 'since' } : { ranges: CONSISTENCY_RANGES, fallback: DEFAULT_RANGE }
 }
 
+export function parseRange(value: string | null | undefined, ranges: readonly ConsistencyRange[] = CONSISTENCY_RANGES, fallback: ConsistencyRange = DEFAULT_RANGE): ConsistencyRange {
+  return ranges.find((range) => range === value) ?? fallback
+}
+
+/** Below this many weeks a favourite day is a coincidence: the sentence names the days instead. */
+const ANCHOR_MIN_WEEKS = 6
+
 const REST_DAY_SHARE = 0.1
+
+/** This many done weeks in a row without a run fold into one pause and leave the counts. */
+export const PAUSE_MIN_WEEKS = 4
 
 export interface ConsistencyWeek {
   /** The Monday. */
@@ -30,6 +41,8 @@ export interface ConsistencyWeek {
   inStreak: boolean
   /** YYYY-MM-01 of the month whose first day the week holds, when it is named under the chart; null otherwise. */
   month: string | null
+  /** A break folded into this one entry: the weeks it spans, from `start`; 0 for a week. */
+  pauseWeeks: number
 }
 
 export interface ConsistencyView {
@@ -37,7 +50,7 @@ export interface ConsistencyView {
   target: number
   /** The window's weeks done, oldest first, then the week under way. */
   weeks: ConsistencyWeek[]
-  /** Weeks done in the window: from the first run's week when the history is shorter. */
+  /** Weeks done in the window, a break's left out: from the first run's week when the history is shorter. */
   weeksCounted: number
   weeksOnTarget: number
   runs: number
@@ -48,8 +61,10 @@ export interface ConsistencyView {
   thisWeek: { runs: number; planned: number }
   /** Weeks done with a run on each weekday, Monday first. */
   weekdays: number[]
-  /** The weekday run most often (0 is Monday); null with no runs. */
+  /** The weekday run most often (0 is Monday); null with no runs, a tie, or too few weeks to call it. */
   anchor: number | null
+  /** The days run most often when no one day leads. */
+  topDays: number[]
   /** The weekday run least often, when it is run in a tenth of the weeks or fewer; null otherwise. */
   restDay: number | null
   /** Runs a day, from the first day a tapped week's month can show to today. */
@@ -58,6 +73,8 @@ export interface ConsistencyView {
   plannedDates: string[]
   /** Other-training sessions from the first day a tapped week's month can show to today, oldest first. */
   others: CrossTrainingEntry[]
+  /** The Monday running resumed after the window's latest break; null without one. */
+  resumed: string | null
 }
 
 export interface ConsistencyInput {
@@ -68,6 +85,8 @@ export interface ConsistencyInput {
   bestStreakWeeks: number
   /** Days with a session still to come and not yet run, from today. */
   plannedDates?: readonly string[]
+  /** The first run back after a break: the `since` window opens on its week. */
+  since?: string | null
 }
 
 const DAY = 86_400_000
@@ -101,18 +120,18 @@ function monthStart(date: string): string {
 
 export function consistencyView(range: ConsistencyRange, input: ConsistencyInput): ConsistencyView {
   const { today, streakWeeks, bestStreakWeeks } = input
-  const target = WEEKLY_RUN_TARGET
+  const target = weeklyRunTarget
   const runs = input.runs.filter((run) => run.date && run.date <= today)
   const current = mondayOf(today)
   const first = runs.reduce<string | null>((min, run) => (!min || run.date < min ? run.date : min), null)
 
   const empty: ConsistencyView = {
     range, target, weeks: [], weeksCounted: 0, weeksOnTarget: 0, runs: 0, runsPerWeek: 0, streakWeeks, bestStreakWeeks,
-    thisWeek: { runs: 0, planned: 0 }, weekdays: [0, 0, 0, 0, 0, 0, 0], anchor: null, restDay: null, runDays: {}, plannedDates: [], others: [],
+    thisWeek: { runs: 0, planned: 0 }, weekdays: [0, 0, 0, 0, 0, 0, 0], anchor: null, topDays: [], restDay: null, runDays: {}, plannedDates: [], others: [], resumed: null,
   }
   if (!first) return empty
 
-  const windowStart = plusDays(current, -7 * RANGE_WEEKS[range])
+  const windowStart = range === 'since' ? mondayOf(input.since ?? today) : plusDays(current, -7 * RANGE_WEEKS[range])
   const firstWeek = mondayOf(first) > windowStart ? mondayOf(first) : windowStart
 
   const byWeek = new Map<string, { runs: number; km: number; seconds: number; days: Set<string> }>()
@@ -156,28 +175,32 @@ export function consistencyView(range: ConsistencyRange, input: ConsistencyInput
       onTarget: (entry?.runs ?? 0) >= target,
       inStreak: false,
       month,
+      pauseWeeks: 0,
     })
   }
+  const { folded, resumed } = foldPauses(weeks)
 
   // The streak's weeks end with this one once it is on target, else with last week's.
   let last = weeks.at(-1)!.onTarget ? weeks.length - 1 : weeks.length - 2
   for (let n = 0; n < streakWeeks && last >= 0 && weeks[last]!.onTarget; n++, last--) weeks[last]!.inStreak = true
 
-  const done = weeks.filter((week) => !week.current)
+  const done = folded.filter((week) => !week.current && week.pauseWeeks === 0)
   const doneRuns = done.reduce((sum, week) => sum + week.runs, 0)
   const weekdays = [0, 0, 0, 0, 0, 0, 0]
   for (const week of done) for (const date of byWeek.get(week.start)?.days ?? []) weekdays[weekdayOf(date)]! += 1
 
   const most = Math.max(...weekdays)
   const least = Math.min(...weekdays)
-  const anchor = most > 0 ? weekdays.indexOf(most) : null
-  const restDay = anchor !== null && least < most && least <= done.length * REST_DAY_SHARE ? weekdays.indexOf(least) : null
+  const leaders = most > 0 ? weekdays.flatMap((n, i) => (n === most ? [i] : [])) : []
+  const anchor = leaders.length === 1 && done.length >= ANCHOR_MIN_WEEKS ? leaders[0]! : null
+  const resting = weekdays.flatMap((n, i) => (n === least ? [i] : []))
+  const restDay = anchor !== null && least < most && resting.length === 1 && least <= done.length * REST_DAY_SHARE ? resting[0]! : null
 
   const thisWeek = weeks.at(-1)!
   return {
     range,
     target,
-    weeks,
+    weeks: folded,
     weeksCounted: done.length,
     weeksOnTarget: done.filter((week) => week.onTarget).length,
     runs: doneRuns,
@@ -187,11 +210,33 @@ export function consistencyView(range: ConsistencyRange, input: ConsistencyInput
     thisWeek: { runs: thisWeek.runs, planned: thisWeek.planned },
     weekdays,
     anchor,
+    topDays: anchor === null ? leaders : [],
     restDay,
     runDays,
     plannedDates,
     others,
+    resumed,
   }
+}
+
+/** Each run of PAUSE_MIN_WEEKS or more done weeks without a run becomes one entry. */
+function foldPauses(weeks: readonly ConsistencyWeek[]): { folded: ConsistencyWeek[]; resumed: string | null } {
+  const folded: ConsistencyWeek[] = []
+  let resumed: string | null = null
+  let i = 0
+  while (i < weeks.length) {
+    let j = i
+    while (j < weeks.length && !weeks[j]!.current && weeks[j]!.runs === 0) j++
+    if (j - i >= PAUSE_MIN_WEEKS) {
+      folded.push({ ...weeks[i]!, others: weeks.slice(i, j).reduce((sum, week) => sum + week.others, 0), month: null, pauseWeeks: j - i })
+      resumed = weeks[j] && weeks[j]!.runs > 0 ? weeks[j]!.start : null
+      i = j
+    } else {
+      folded.push(...weeks.slice(i, Math.max(j, i + 1)))
+      i = Math.max(j, i + 1)
+    }
+  }
+  return { folded, resumed }
 }
 
 export type WeekStatus = 'hit' | 'under' | 'current' | 'future'

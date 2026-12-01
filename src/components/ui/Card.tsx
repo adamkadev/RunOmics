@@ -32,6 +32,5 @@ export function cardClass({
 /** With the card's 16 pt padding the tile grid takes `-mx-1 -mb-1`, so the corners are concentric (24 - 12). */
 export const insetTileClass = 'inset-tile rounded-[12px] px-3 py-2.5'
 
-export const tileLabelClass = 'text-[11px] font-semibold uppercase leading-[13px] tracking-[0.06em] text-muted-foreground'
 
 export const tooltipSurfaceClass = 'rounded-lg border border-border bg-[var(--popover)] px-2.5 py-2 text-xs shadow-[var(--shadow-raised)]'

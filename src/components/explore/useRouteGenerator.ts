@@ -1,8 +1,7 @@
 'use client'
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { User } from 'firebase/auth'
-import { circleOf, clearOfSpots, spotsInReach, type AvoidCircle, type AvoidSpot } from '@/domain/explore/avoidSpots'
 import type { RouteContext } from '@/domain/explore/routeScore'
 import type { ExploreAreaRef, RouteCandidate, RoutePreferences, ScoredRoute } from '@/domain/explore/types'
 import { getExploreEngine, type ExploreEngine } from './exploreEngine'
@@ -23,7 +22,7 @@ export interface RouteGeneratorInput {
   user: User | null
   /** False while the owner check is still running: a request then would go out without the token. */
   authReady: boolean
-  /** The point tapped on the map, where the loop starts; null starts inside the quartier. */
+  /** The point tapped on the map, where the loop starts; null until then. */
   origin: LonLat | null
   /** True until the start is tapped. */
   waiting: boolean
@@ -31,8 +30,6 @@ export interface RouteGeneratorInput {
   home: LonLat | null
   /** The day's session and whether the loop runs into the dark: they re-rank, they ask nothing new. */
   context: RouteContext
-  /** Marked by the owner and not expired: the start, the vias and the provider keep clear of those within reach. */
-  avoidSpots: readonly AvoidSpot[]
 }
 
 export type RouteGeneratorStatus = 'idle' | 'generating' | 'ready' | 'error'
@@ -80,46 +77,26 @@ interface Result {
   minKm: number | null
 }
 
-interface QuartierStart {
-  forKey: string
-  start: LonLat | null
-  failed: boolean
-}
-
 /** Back and forth on the stepper, or Regenerate past the last loop and back: a batch seen lately costs no new request. */
 export const BATCH_CACHE_SIZE = 4
 
 /** About a metre: GPS noise under it asks for no new batch. */
-const startKeyOf = (origin: LonLat | null) => (origin ? `${origin[0].toFixed(5)},${origin[1].toFixed(5)}` : 'quartier')
+const startKeyOf = (origin: LonLat) => `${origin[0].toFixed(5)},${origin[1].toFixed(5)}`
 
 const bit = (on: boolean) => (on ? 1 : 0)
 
 const prefsKeyOf = (p: RoutePreferences, c: RouteContext) =>
   `${bit(p.avoidBusyRoads)}${bit(p.newStreetsFirst)}${bit(p.flatForReps)}|${c.day.session ?? '-'}${bit(c.day.beforeQuality)}${bit(c.dark)}`
 
-const circlesKeyOf = (circles: readonly AvoidCircle[]) => circles.map((c) => c.join(':')).join(',')
-
 /** Every toggle, the session and the daylight re-rank the batch in hand; the start, the distance and the spots in reach ask again. */
 export function useRouteGenerator(input: RouteGeneratorInput, deps: RouteGeneratorDeps = {}): RouteGenerator {
-  const { enabled, area, unitId, km, prefs, tracksReady, user, authReady, origin, waiting, home, context, avoidSpots } = input
+  const { enabled, area, unitId, km, prefs, tracksReady, user, authReady, origin, waiting, home, context } = input
   const { engineFor = getExploreEngine, request = requestRouteBatch, debounceMs = ROUTE_DEBOUNCE_MS } = deps
   const unitKey = `${area ? areaKey(area) : ''}|${unitId ?? ''}`
-  const allCircles = useMemo(() => avoidSpots.map(circleOf), [avoidSpots])
-  const allCirclesKey = circlesKeyOf(allCircles)
 
-  // The quartier's own start depends on the spots too: it is worked out first, so the request can be keyed on it.
-  const [startAttempt, setStartAttempt] = useState(0)
-  const quartierStartKey = `${unitKey}|${allCirclesKey}|${startAttempt}`
-  const needsQuartierStart = enabled && !!area && !!unitId && !origin && !waiting
-  const [quartierStart, setQuartierStart] = useState<QuartierStart | null>(null)
-  const resolvedStart = quartierStart?.forKey === quartierStartKey ? quartierStart : null
-  const start = origin ?? resolvedStart?.start ?? null
-
-  const active = enabled && !!area && !!unitId && tracksReady && authReady && !waiting && (!!origin || !!resolvedStart)
-  const startKey = waiting ? 'waiting' : origin ? startKeyOf(origin) : `quartier@${startKeyOf(start)}`
-  const inReach = useMemo(() => (start ? spotsInReach(avoidSpots, start, km * 1000) : []), [avoidSpots, start, km])
-  const inReachKey = circlesKeyOf(inReach)
-  const requestKey = `${unitKey}|${startKey}|${km}|${inReachKey}`
+  const active = enabled && !!area && !!unitId && tracksReady && authReady && !waiting && !!origin
+  const startKey = !waiting && origin ? startKeyOf(origin) : 'waiting'
+  const requestKey = `${unitKey}|${startKey}|${km}`
   const prefsKey = prefsKeyOf(prefs, context)
 
   const [cursorState, setCursor] = useState<Cursor | null>(null)
@@ -128,36 +105,14 @@ export function useRouteGenerator(input: RouteGeneratorInput, deps: RouteGenerat
   const [result, setResult] = useState<Result | null>(null)
 
   // Read by the effects, which key on the strings built from them.
-  const inputs = useRef({ area, unitId, km, prefs, context, user, seedBase: cursor.seedBase, result, unitKey, startKey, origin, start, home, inReach, allCircles })
+  const inputs = useRef({ area, unitId, km, prefs, context, user, seedBase: cursor.seedBase, result, unitKey, startKey, origin, home })
   useLayoutEffect(() => {
-    inputs.current = { area, unitId, km, prefs, context, user, seedBase: cursor.seedBase, result, unitKey, startKey, origin, start, home, inReach, allCircles }
+    inputs.current = { area, unitId, km, prefs, context, user, seedBase: cursor.seedBase, result, unitKey, startKey, origin, home }
   })
 
   // The quartier whose first batch has gone out: every request after it waits for the stepper to rest.
   const sentFor = useRef<string | null>(null)
   const batches = useRef(new Map<string, RouteCandidate[]>())
-
-  useEffect(() => {
-    if (!needsQuartierStart) return
-    const { area: ref, unitId: unit, allCircles: circles } = inputs.current
-    if (!ref || !unit) return
-    let live = true
-    engineFor()
-      .routeStart(ref, { unitId: unit, avoid: [...circles] })
-      .then(
-        (found) => {
-          if (live) setQuartierStart({ forKey: quartierStartKey, start: found, failed: false })
-        },
-        (err) => {
-          if (!live) return
-          console.warn('Route start failed', err)
-          setQuartierStart({ forKey: quartierStartKey, start: null, failed: true })
-        },
-      )
-    return () => {
-      live = false
-    }
-  }, [needsQuartierStart, quartierStartKey, engineFor])
 
   useEffect(() => {
     if (!active) return
@@ -173,11 +128,9 @@ export function useRouteGenerator(input: RouteGeneratorInput, deps: RouteGenerat
       unitKey: forUnit,
       startKey: forStart,
       origin: from,
-      start: startPoint,
       home: homePoint,
-      inReach: avoid,
     } = inputs.current
-    if (!ref || !unit) return
+    if (!ref || !unit || !from) return
     // Back on the question the batch in hand answers (the stepper went there and back): the loop shown stays.
     if (shown && shown.fetchKey === fetchKey && !shown.failure) return
     const controller = new AbortController()
@@ -196,28 +149,21 @@ export function useRouteGenerator(input: RouteGeneratorInput, deps: RouteGenerat
         try {
           let candidates = cached
           if (!candidates) {
-            let begin: LonLat | null = startPoint
-            let vias: LonLat[][] | undefined
-            if (from) {
-              const plan = await engine.routePlan(ref, { unitId: unit, origin: from, home: homePoint, homeFromTracks: true, distanceM: targetM, seeds, avoid })
-              if (controller.signal.aborted) return
-              if (plan?.kind === 'tooFar') return failed('tooFar', plan.minKm)
-              begin = plan ? from : null
-              vias = plan?.vias.some((list) => list.length > 0) ? plan.vias : undefined
-            }
-            if (!begin) throw new RouteRequestError('noRoute')
+            const plan = await engine.routePlan(ref, { unitId: unit, origin: from, home: homePoint, homeFromTracks: true, distanceM: targetM, seeds })
+            if (controller.signal.aborted) return
+            if (plan?.kind === 'tooFar') return failed('tooFar', plan.minKm)
+            if (!plan) throw new RouteRequestError('noRoute')
+            const vias = plan.vias.some((list) => list.length > 0) ? plan.vias : undefined
             const batch = await request(
-              { start: begin, distanceM: targetM, seeds, ...(vias ? { vias } : {}), ...(avoid.length ? { avoid } : {}) },
+              { start: from, distanceM: targetM, seeds, ...(vias ? { vias, ...(plan.firsts ? { firsts: plan.firsts } : {}) } : {}) },
               { user: owner, signal: controller.signal },
             )
             if (controller.signal.aborted) return
-            const stopsOf = (seed: number): LonLat[] => [begin, ...(vias?.[seeds.indexOf(seed)] ?? [])]
-            // ORS leaves out a spot by the start or a via, and may cut the corner of one it was given.
-            candidates = batch.candidates.filter((c) => clearOfSpots(c.coordinates, avoid, stopsOf(c.seed)))
+            candidates = batch.candidates
             remember(batches.current, fetchKey, candidates)
           }
           if (candidates.length === 0) throw new RouteRequestError('noRoute')
-          const ranked = await engine.scoreRoutes(ref, { candidates, targetM, prefs: wanted, context: scoredFor })
+          const ranked = await engine.scoreRoutes(ref, { candidates, targetM, prefs: wanted, context: scoredFor, unitId: unit })
           if (controller.signal.aborted) return
           if (ranked.length === 0) throw new RouteRequestError('noRoute')
           setResult({
@@ -252,10 +198,10 @@ export function useRouteGenerator(input: RouteGeneratorInput, deps: RouteGenerat
   useEffect(() => {
     if (!rescore) return
     let stale = false
-    const { area: ref, km: distanceKm, prefs: wanted, context: scoredFor } = inputs.current
+    const { area: ref, km: distanceKm, prefs: wanted, context: scoredFor, unitId } = inputs.current
     if (!ref) return
     engineFor()
-      .scoreRoutes(ref, { candidates: rescore.candidates, targetM: distanceKm * 1000, prefs: wanted, context: scoredFor })
+      .scoreRoutes(ref, { candidates: rescore.candidates, targetM: distanceKm * 1000, prefs: wanted, context: scoredFor, ...(unitId ? { unitId } : {}) })
       .then((ranked) => {
         if (stale) return
         setResult((prev) => (prev === rescore ? { ...rescore, ranked, prefsKey: prefsKeyOf(wanted, scoredFor), index: 0 } : prev))
@@ -270,10 +216,7 @@ export function useRouteGenerator(input: RouteGeneratorInput, deps: RouteGenerat
     }
   }, [rescore, engineFor])
 
-  const startFailed = needsQuartierStart && !!resolvedStart && (resolvedStart.failed || !resolvedStart.start)
-  const status: RouteGeneratorStatus = startFailed
-    ? 'error'
-    : !active
+  const status: RouteGeneratorStatus = !active
     ? enabled
       ? 'generating'
       : 'idle'
@@ -303,13 +246,12 @@ export function useRouteGenerator(input: RouteGeneratorInput, deps: RouteGenerat
   }, [current, nextBatch])
 
   const retry = useCallback(() => {
-    if (startFailed) setStartAttempt((n) => n + 1)
-    else setCursor({ forKey: requestKey, seedBase: cursor.seedBase, attempt: cursor.attempt + 1 })
-  }, [startFailed, requestKey, cursor.seedBase, cursor.attempt])
+    setCursor({ forKey: requestKey, seedBase: cursor.seedBase, attempt: cursor.attempt + 1 })
+  }, [requestKey, cursor.seedBase, cursor.attempt])
 
   return {
     status,
-    failure: status === 'error' ? (startFailed ? (resolvedStart?.failed ? 'upstream' : 'noRoute') : (current?.failure ?? null)) : null,
+    failure: status === 'error' ? (current?.failure ?? null) : null,
     minKm: status === 'error' ? (current?.minKm ?? null) : null,
     route,
     drawn,

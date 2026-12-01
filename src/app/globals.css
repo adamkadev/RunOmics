@@ -13,9 +13,7 @@
   --color-subtle-2:          var(--subtle-2);
   --color-accent:            var(--accent);
   --color-accent-hover:      var(--accent-hover);
-  --color-accent-dark:       var(--accent-dark);
   --color-accent-foreground: var(--accent-foreground);
-  --color-accent-subtle:     var(--accent-subtle);
   --color-accent-text:       var(--accent-text);
   --color-destructive:       var(--destructive);
   --color-delta-good:        var(--delta-good);
@@ -54,10 +52,10 @@
   --text-headline:                   1.0625rem;
   --text-headline--line-height:      1.375rem;
   --text-headline--letter-spacing:   -0.027rem;
-  --text-headline--font-weight:      600;
+  --text-headline--font-weight:      700;
   --text-eyebrow:                    0.75rem;
   --text-eyebrow--line-height:       1rem;
-  --text-eyebrow--letter-spacing:    0.06em;
+  --text-eyebrow--letter-spacing:    0.08em;
   --text-eyebrow--font-weight:       600;
   --text-tab:                        0.625rem;
   --text-tab--line-height:           0.75rem;
@@ -190,21 +188,26 @@
   --level-low:               40%;
   --level-mid:               70%;
   --zone-ink:                #ffffff;
-  --zone-1:                  #61788f;
+  --zone-1:                  #5f97b0;
   --zone-2:                  #2f74e0;
-  --zone-3:                  #6a52d9;
-  --zone-4:                  #ae3cc2;
+  --zone-3:                  #651aa2;
+  --zone-4:                  #9549dc;
   --zone-5:                  #d63a77;
-  --zone-1-text:             #4c6279;
+  --zone-moderate:           #7a8aa0;
+  --zone-1-text:             #346c83;
   --zone-2-text:             #135bc5;
-  --zone-3-text:             #5f45cb;
-  --zone-4-text:             #9923ad;
+  --zone-3-text:             #651aa2;
+  --zone-4-text:             #8334c8;
   --zone-5-text:             #b6115d;
   --chart-cadence:           #4f7471;
   --chart-easy:              var(--zone-2);
   --chart-hard:              var(--zone-4);
   --chart-ground-contact:    #b87d0f;
   --chart-brand:             var(--accent);
+  --plan-phase:              var(--accent);
+  --plan-phase-text:         var(--accent-text);
+  --data-done:               #2a2e33;
+  --data-done-soft:          color-mix(in srgb, #2a2e33 30%, transparent);
   --heat-end:                color-mix(in srgb, var(--accent) 45%, #000000);
   --ro-accent:               var(--accent);
   --ro-accent-hi:            var(--accent-hover);
@@ -222,6 +225,8 @@
   --tab-glass-fill:          rgb(255 255 255 / 0.36);
   --clear-glass-fill:        rgb(255 255 255 / 0.10);
   --clear-glass-filter:      blur(8px) saturate(1.8);
+  --bar-glass-filter:        blur(18px) saturate(0) brightness(1.02);
+  --bar-glass-edge-filter:   blur(1px) saturate(0) brightness(1.08);
   --sheet-glass-fill:        rgb(250 251 250 / 0.55);
   --sheet-glass-filter:      blur(28px) saturate(2);
   --sheet-fill:              rgb(0 0 0 / 0.05);
@@ -234,6 +239,7 @@
   --tab-pill:                rgb(0 0 0 / 0.07);
   --fill-3:                  rgb(118 118 128 / 0.12);
   --fill-4:                  rgb(118 118 128 / 0.08);
+  --seg-glass-rim:           rgb(0 0 0 / 0.06);
   --segmented-track:         var(--fill-3);
   --segmented-pill:          #ffffff;
   --segmented-pill-shadow:   0 3px 8px rgb(0 0 0 / 0.12), 0 1px 1px rgb(0 0 0 / 0.04);
@@ -276,7 +282,7 @@
   --thumb-bg:                #f0f1f0;
   --tab-bar-bg:              #ffffff;
   --tab-bar-hairline:        #e4e6e5;
-  --pos:                     #0f7a52;
+  --pos:                     #2f7a2a;
   --warn:                    #9a5b00;
   --neg:                     #c0352a;
   --tone-caution:            #9a5b00;
@@ -322,21 +328,26 @@
   --level-low:               35%;
   --level-mid:               65%;
   --zone-ink:                #0b1f17;
-  --zone-1:                  #8a9bb0;
-  --zone-2:                  #5b9cf5;
-  --zone-3:                  #8f7cf0;
-  --zone-4:                  #c77ae6;
-  --zone-5:                  #f07aa8;
-  --zone-1-text:             #90a1b6;
-  --zone-2-text:             #60a1fa;
-  --zone-3-text:             #9e8cff;
-  --zone-4-text:             #cc7feb;
-  --zone-5-text:             #f07aa8;
+  --zone-1:                  #a9d3e6;
+  --zone-2:                  #0e86d2;
+  --zone-3:                  #b488fc;
+  --zone-4:                  #d44fcf;
+  --zone-5:                  #f4438f;
+  --zone-moderate:           #94a3b8;
+  --zone-1-text:             #a9d3e6;
+  --zone-2-text:             #329cea;
+  --zone-3-text:             #b68afe;
+  --zone-4-text:             #e762e1;
+  --zone-5-text:             #ff579b;
   --chart-cadence:           #8fb3b0;
   --chart-easy:              var(--zone-2);
   --chart-hard:              var(--zone-4);
   --chart-ground-contact:    #f59e0b;
   --chart-brand:             var(--accent);
+  --plan-phase:              var(--accent);
+  --plan-phase-text:         var(--accent-text);
+  --data-done:               #a9b0b8;
+  --data-done-soft:          color-mix(in srgb, #a9b0b8 30%, transparent);
   --heat-end:                color-mix(in srgb, var(--accent) 35%, #ffffff);
   --ro-accent:               var(--accent);
   --ro-accent-hi:            var(--accent-hover);
@@ -354,6 +365,8 @@
   --tab-glass-fill:          rgb(34 38 37 / 0.60);
   --clear-glass-fill:        rgb(16 18 18 / 0.22);
   --clear-glass-filter:      blur(5px) saturate(1.6) brightness(0.9);
+  --bar-glass-filter:        blur(12px) saturate(0) brightness(1.1);
+  --bar-glass-edge-filter:   blur(1px) saturate(0) brightness(1.25);
   --sheet-glass-fill:        rgb(28 31 31 / 0.80);
   --sheet-glass-filter:      blur(28px) saturate(1.8);
   --sheet-fill:              rgb(255 255 255 / 0.10);
@@ -362,12 +375,13 @@
   --sheet-pill-shadow:       inset 0 0.5px 0 rgb(255 255 255 / 0.3);
   --radio-ring:              rgb(255 255 255 / 0.35);
   --shadow-sheet:            0 24px 60px rgb(0 0 0 / 0.35);
-  --tab-pill:                rgb(255 255 255 / 0.11);
+  --tab-pill:                rgb(255 255 255 / 0.16);
   --fill-3:                  rgb(118 118 128 / 0.24);
   --fill-4:                  rgb(118 118 128 / 0.18);
+  --seg-glass-rim:           rgb(255 255 255 / 0.12);
   --segmented-track:         var(--fill-3);
-  --segmented-pill:          #4b504f;
-  --segmented-pill-shadow:   0 2px 6px rgb(0 0 0 / 0.35);
+  --segmented-pill:          rgb(255 255 255 / 0.16);
+  --segmented-pill-shadow:   none;
   --card-edge:               inset 0 0 0 0.5px rgb(255 255 255 / 0.07);
   --row-separator:           rgb(255 255 255 / 0.08);
   --scrim-sheet:             rgb(0 0 0 / 0.45);
@@ -407,7 +421,7 @@
   --thumb-bg:                #0f1111;
   --tab-bar-bg:              #0d0f0f;
   --tab-bar-hairline:        #1f2222;
-  --pos:                     #2dd4a7;
+  --pos:                     #5ad06a;
   --warn:                    #f0b73c;
   --neg:                     #ff8a80;
   --tone-caution:            #f0b73c;
@@ -452,76 +466,28 @@
   --ring:               color-mix(in oklab, #5fd4f0 70%, transparent);
 }
 
-[data-accent="violet"] {
-  --accent:             #7a4fd1;
+[data-accent="heather"] {
+  --accent:             #8e5470;
   --accent-foreground:  #ffffff;
-  --accent-text:        #7a4fd1;
-  --accent-text-glass:  #6d40c2;
-  --accent-hover:       color-mix(in oklab, #7a4fd1 88%, black);
-  --accent-soft:        #7a4fd11f;
-  --acc-soft:           #7a4fd11f;
-  --acc-line:           color-mix(in oklab, #7a4fd1 55%, transparent);
-  --ring:               color-mix(in oklab, #7a4fd1 35%, transparent);
+  --accent-text:        #8e5470;
+  --accent-text-glass:  #834a66;
+  --accent-hover:       color-mix(in oklab, #8e5470 88%, black);
+  --accent-soft:        #8e54701f;
+  --acc-soft:           #8e54701f;
+  --acc-line:           color-mix(in oklab, #8e5470 55%, transparent);
+  --ring:               color-mix(in oklab, #8e5470 35%, transparent);
 }
 
-.dark[data-accent="violet"] {
-  --accent:             #b794f6;
+.dark[data-accent="heather"] {
+  --accent:             #d8a6c0;
   --accent-foreground:  #07261d;
-  --accent-text:        #b794f6;
-  --accent-text-glass:  #b794f6;
-  --accent-hover:       color-mix(in oklab, #b794f6 88%, white);
-  --accent-soft:        #b794f61f;
-  --acc-soft:           #b794f61f;
-  --acc-line:           color-mix(in oklab, #b794f6 55%, transparent);
-  --ring:               color-mix(in oklab, #b794f6 70%, transparent);
-}
-
-[data-accent="pink"] {
-  --accent:             #c23a83;
-  --accent-foreground:  #ffffff;
-  --accent-text:        #bf3780;
-  --accent-text-glass:  #aa206e;
-  --accent-hover:       color-mix(in oklab, #c23a83 88%, black);
-  --accent-soft:        #c23a831f;
-  --acc-soft:           #c23a831f;
-  --acc-line:           color-mix(in oklab, #c23a83 55%, transparent);
-  --ring:               color-mix(in oklab, #c23a83 35%, transparent);
-}
-
-.dark[data-accent="pink"] {
-  --accent:             #f58ac0;
-  --accent-foreground:  #07261d;
-  --accent-text:        #f58ac0;
-  --accent-text-glass:  #f58ac0;
-  --accent-hover:       color-mix(in oklab, #f58ac0 88%, white);
-  --accent-soft:        #f58ac01f;
-  --acc-soft:           #f58ac01f;
-  --acc-line:           color-mix(in oklab, #f58ac0 55%, transparent);
-  --ring:               color-mix(in oklab, #f58ac0 70%, transparent);
-}
-
-[data-accent="mono"] {
-  --accent:             #1a1c1b;
-  --accent-foreground:  #ffffff;
-  --accent-text:        #1a1c1b;
-  --accent-text-glass:  #1a1c1b;
-  --accent-hover:       color-mix(in oklab, #1a1c1b 88%, black);
-  --accent-soft:        #1a1c1b1f;
-  --acc-soft:           #1a1c1b1f;
-  --acc-line:           color-mix(in oklab, #1a1c1b 55%, transparent);
-  --ring:               color-mix(in oklab, #1a1c1b 35%, transparent);
-}
-
-.dark[data-accent="mono"] {
-  --accent:             #edefee;
-  --accent-foreground:  #0c0d0d;
-  --accent-text:        #edefee;
-  --accent-text-glass:  #edefee;
-  --accent-hover:       color-mix(in oklab, #edefee 88%, white);
-  --accent-soft:        #edefee1f;
-  --acc-soft:           #edefee1f;
-  --acc-line:           color-mix(in oklab, #edefee 55%, transparent);
-  --ring:               color-mix(in oklab, #edefee 70%, transparent);
+  --accent-text:        #d8a6c0;
+  --accent-text-glass:  #d8a6c0;
+  --accent-hover:       color-mix(in oklab, #d8a6c0 88%, white);
+  --accent-soft:        #d8a6c01f;
+  --acc-soft:           #d8a6c01f;
+  --acc-line:           color-mix(in oklab, #d8a6c0 55%, transparent);
+  --ring:               color-mix(in oklab, #d8a6c0 70%, transparent);
 }
 
 /* ─── END GENERATED ─── */
@@ -624,6 +590,11 @@
     --glass-fill: var(--clear-glass-fill);
     --glass-filter: var(--clear-glass-filter);
   }
+  /* Bar buttons and pinned rows: grey glass, so the page's glow never tints them. */
+  .lg-bar {
+    --glass-filter: var(--bar-glass-filter);
+    --glass-edge-filter: var(--bar-glass-edge-filter);
+  }
 
   /* Light glass reads darker than the page under a sheet's scrim or a selected platter, so its secondary and accent
      text take their glass shades, 4.5:1 there. */
@@ -661,14 +632,15 @@
   .lg:has(> .lg-press:not(:disabled):active) { transform: scale(1.06); transition-duration: 120ms; transition-timing-function: ease-out; }
   .lg:has(> .lg-press:not(:disabled):active) > .lg-tint { filter: brightness(1.12); }
 
-  /* Its first 12 pt sit under the edge sampler, the tint solid there, so the two meet without a seam. */
+  /* Solid page ground to the bar's foot, then a short blurred band: a translucent tint let rows read through the bar. */
   .scroll-edge {
     position: fixed;
     inset-inline: 0;
     top: 0;
     /* Every stop sits a stuck strip's height lower, so a strip under the bar is covered as the bar is. */
-    --edge-base: calc(var(--safe-top) + var(--bar-h) + var(--edge-fade));
+    --edge-base: calc(var(--safe-top) + var(--bar-h) + var(--edge-band));
     --edge-shift: var(--sticky-h, 0px);
+    --edge-solid: calc(var(--edge-shift) + var(--safe-top) + var(--bar-h));
     height: calc(var(--edge-base) + var(--edge-shift));
     pointer-events: none;
     z-index: 25;
@@ -683,44 +655,13 @@
   }
   html[data-bar-shown] .scroll-edge > i { opacity: 1; }
   .scroll-edge > i:nth-child(1) {
-    -webkit-backdrop-filter: blur(2px);  backdrop-filter: blur(2px);
-    -webkit-mask-image: linear-gradient(#000 calc(var(--edge-shift) + var(--edge-base) * 0.72), transparent);
-            mask-image: linear-gradient(#000 calc(var(--edge-shift) + var(--edge-base) * 0.72), transparent);
-  }
-  .scroll-edge > i:nth-child(2) {
-    -webkit-backdrop-filter: blur(8px);  backdrop-filter: blur(8px);
-    -webkit-mask-image: linear-gradient(#000 calc(var(--edge-shift) + var(--edge-base) * 0.5), transparent calc(var(--edge-shift) + var(--edge-base) * 0.82));
-            mask-image: linear-gradient(#000 calc(var(--edge-shift) + var(--edge-base) * 0.5), transparent calc(var(--edge-shift) + var(--edge-base) * 0.82));
-  }
-  .scroll-edge > i:nth-child(3) {
-    -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px);
-    -webkit-mask-image: linear-gradient(#000 calc(var(--edge-shift) + var(--edge-base) * 0.3), transparent calc(var(--edge-shift) + var(--edge-base) * 0.62));
-            mask-image: linear-gradient(#000 calc(var(--edge-shift) + var(--edge-base) * 0.3), transparent calc(var(--edge-shift) + var(--edge-base) * 0.62));
-  }
-  .scroll-edge > i:nth-child(4) {
-    background: linear-gradient(
-      var(--background) var(--top-scrim),
-      color-mix(in srgb, var(--background) 80%, transparent) calc(var(--edge-shift) + var(--edge-base) * 0.38),
-      color-mix(in srgb, var(--background) 45%, transparent) calc(var(--edge-shift) + var(--edge-base) * 0.7),
-      transparent
-    );
-  }
-
-  /* In light the edge is solid page ground to the bar's foot: the dark edge's translucent tint reads as a smudge on
-     the near-white page. Dark takes this shape too while a glass strip is stuck under the bar, or its 45 % foot would
-     show the rows between the bar and the strip. */
-  :is(html:not(.dark), html:has(main [data-testid="sticky-bar"][data-stuck])) .scroll-edge {
-    --edge-base: calc(var(--safe-top) + var(--bar-h) + var(--edge-band));
-    --edge-solid: calc(var(--edge-shift) + var(--safe-top) + var(--bar-h));
-  }
-  :is(html:not(.dark), html:has(main [data-testid="sticky-bar"][data-stuck])) .scroll-edge > i:nth-child(1) {
     -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
     -webkit-mask-image: linear-gradient(transparent var(--edge-solid), #000 var(--edge-solid), transparent);
             mask-image: linear-gradient(transparent var(--edge-solid), #000 var(--edge-solid), transparent);
   }
-  :is(html:not(.dark), html:has(main [data-testid="sticky-bar"][data-stuck])) .scroll-edge > i:nth-child(2),
-  :is(html:not(.dark), html:has(main [data-testid="sticky-bar"][data-stuck])) .scroll-edge > i:nth-child(3) { display: none; }
-  :is(html:not(.dark), html:has(main [data-testid="sticky-bar"][data-stuck])) .scroll-edge > i:nth-child(4) {
+  .scroll-edge > i:nth-child(2),
+  .scroll-edge > i:nth-child(3) { display: none; }
+  .scroll-edge > i:nth-child(4) {
     background: linear-gradient(var(--background) var(--edge-solid), transparent);
   }
 
@@ -858,6 +799,14 @@
   }
   html:not(.dark):not([data-glow="off"]) :is(.content-card, .glass-card, .glass-hero, .glass-row) .inset-tile {
     background: rgb(118 118 128 / 0.07);
+  }
+
+  /* A segmented control's track is glass, painted rather than layered: its thumb is a sibling, not a child of a blur. */
+  .seg-glass {
+    background: linear-gradient(180deg, var(--glass-sheen) 0%, transparent 55%), var(--glass-fill);
+    box-shadow: var(--glass-inner), inset 0 0 0 1px var(--seg-glass-rim);
+    -webkit-backdrop-filter: var(--glass-filter);
+            backdrop-filter: var(--glass-filter);
   }
 
   /* In light over the glow, the regular glass: the system grey turns muddy over colour. Never inside a card. */
@@ -1053,8 +1002,11 @@
 
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  html { scroll-behavior: smooth; }
+}
+
 html {
-  scroll-behavior: smooth;
   /* Blocks iOS Safari's rubber-band bounce, which triggers the toolbar's show/hide animation even while
      useScrollLock pins the body. */
   overscroll-behavior-y: none;
@@ -1072,7 +1024,8 @@ body {
 body {
   color: var(--foreground);
   line-height: 1.5;
-  font-variant-numeric: tabular-nums;
+  /* No page-wide tabular-nums: it sets the hyphen in a figure-wide slot ("Devant - les - Ponts", "12 - week").
+     Columns and counters that must not shift say tabular-nums themselves. */
   overflow-x: hidden;
   -webkit-user-select: none;
   user-select: none;

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { UpcomingRace } from '@/domain/goals/types'
@@ -24,10 +24,16 @@ function renderSection(syncedRaces: UpcomingRace[] = [], onSaved = vi.fn()) {
 }
 
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date(`${today}T12:00:00Z`))
   readGoalsRacesEntries.mockReset().mockResolvedValue({ races: [], goals: [] })
   saveRace.mockReset().mockResolvedValue(undefined)
   removeRace.mockReset().mockResolvedValue(undefined)
   saveGoalYear.mockReset().mockResolvedValue(undefined)
+})
+
+afterEach(() => {
+  vi.useRealTimers()
 })
 
 describe('GoalsRacesSection', () => {

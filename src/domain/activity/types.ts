@@ -38,7 +38,7 @@ export interface ActivityWeather {
 
 export type HrSource = 'external' | 'wrist'
 
-export type HrDistrust = 'marked' | 'beforeReliable' | 'wrist'
+export type HrDistrust = 'marked'
 
 export interface HrZone {
   zone: number
@@ -100,8 +100,8 @@ export interface Activity {
   /** Time spent running, walk breaks and stops left out; absent until a reprocess. */
   runningSec?: number | null
   gearId: string | null
-  /** Set when the shoe is the owner's pick in the app, or the default shoe filling a run Garmin gave none. */
-  gearSource?: 'choice' | 'default'
+  /** Set when the shoe is the owner's pick in the app. */
+  gearSource?: 'choice'
   gearPending?: true
   weather: ActivityWeather | null
 }
@@ -125,6 +125,8 @@ export type ActivitySummary = Pick<
   gearId?: string | null
   /** From encodeRouteThumb; null for a treadmill run. */
   routeThumb?: string | null
+  /** How many strides followed the run, read from its laps: the list names an easy run "Easy + 6 strides". */
+  strides?: number
 }
 
 export type WorkoutStepKind = 'warmup' | 'effort' | 'recovery' | 'cooldown'

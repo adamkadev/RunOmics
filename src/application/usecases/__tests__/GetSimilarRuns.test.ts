@@ -173,4 +173,23 @@ describe('getSimilarRuns', () => {
     expect(getSimilarRuns('a')).toBe(first)
     expect(routeSimilarity).not.toHaveBeenCalled()
   })
+
+  it('ranks a run/walk only against the run/walks on the route', async () => {
+    const walkSplits = [
+      { type: 'interval_active', durationSec: 360, distanceM: 900, avgSpeedMs: 2.5, avgHr: null, laps: [] },
+      { type: 'interval_recovery', durationSec: 60, distanceM: 80, avgSpeedMs: 1.3, avgHr: null, laps: [] },
+      { type: 'interval_active', durationSec: 360, distanceM: 900, avgSpeedMs: 2.5, avgHr: null, laps: [] },
+      { type: 'interval_recovery', durationSec: 60, distanceM: 80, avgSpeedMs: 1.3, avgHr: null, laps: [] },
+    ]
+    const runWalk = (id: string, date: string, pace: number) => activity(id, date, pace, { type: 'Base', splits: walkSplits } as Partial<Activity>)
+    const result = await run([
+      activity('c1', '2026-01-01', 380, { type: 'Base' }),
+      activity('c2', '2026-01-08', 390, { type: 'Base' }),
+      runWalk('w1', '2026-11-01', 580),
+      runWalk('w2', '2026-11-08', 570),
+      runWalk('w3', '2026-11-15', 565),
+    ], 'w3')
+
+    expect(result).toMatchObject({ count: 3, currentRank: 1, bestPaceSecPerKm: 565 })
+  })
 })

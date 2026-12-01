@@ -2,15 +2,17 @@
 
 import { startTransition, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import dynamic from 'next/dynamic'
-import { Search, SearchX, SlidersHorizontal, X } from 'lucide-react'
+import { Map as MapIcon, Search, SearchX, SlidersHorizontal, X } from 'lucide-react'
 import { ActivityThumbRow } from './ActivityThumbRow'
 import { ActivityFilterSheet } from './ActivityFilterSheet'
 import {
   ALL_RUNS,
+  FILTER_GROUPS,
   GROUP_IDS,
   checkedTypes,
   countByType,
   filterTypes,
+  matchingCount,
   normalizeTypes,
   parseFilter,
   parseSort,
@@ -25,7 +27,11 @@ import type { ExploreAreaRef } from '@/domain/explore/types'
 import type { ExplorePlan } from '@/components/explore/routeGenerator'
 import { cardClass } from '@/components/ui/Card'
 import { Pill } from '@/components/ui/Pill'
-import { SegmentedTabs, useSegmentedTabs } from '@/components/ui/SegmentedTabs'
+import { GlassLayers, GLASS_CIRCLE, glassClass } from '@/components/ui/GlassSurface'
+import { PINNED_TOP } from '@/components/ui/StickyBar'
+import { PageHeader } from '@/components/layout/PageHeader'
+import { useStuck } from '@/lib/useStuck'
+import { cn } from '@/lib/utils'
 import { easyShare } from '@/domain/activity/easyShare'
 import { groupByWeek, type WeekGroup } from '@/domain/activity/weekGroups'
 
@@ -40,7 +46,7 @@ import { t } from '@/i18n'
 const GlobalMapWrapper = dynamic(() => import('@/components/map/GlobalMapWrapper').then((m) => m.GlobalMapWrapper), { ssr: false })
 
 export type ActivitiesView = 'list' | 'map'
-const VIEWS = ['list', 'map'] as const
+const NO_SESSION_TYPES: Record<string, ActivityType> = {}
 
 export function activitiesView(param: string | null): ActivitiesView {
   return param === 'map' ? 'map' : 'list'
@@ -54,6 +60,36 @@ interface WeekRow extends WeekGroup<ActivitySummary> {
 }
 
 const KM_STRONG = 'font-semibold text-foreground'
+
+/** A section's title and its total, as the month headings and This week share them. */
+function SectionLine({ km, rest, testId }: { km: string; rest: string; testId: string }) {
+  return (
+    <span className="relative whitespace-nowrap text-[13px] text-[var(--text-2)]" data-testid={testId}>
+      <b className="font-semibold text-foreground">{km} {t.units.km}</b> · {rest}
+    </span>
+  )
+}
+
+/** Clear at rest; glass only once stuck under the title, as an iOS section header. */
+function MonthHeading({ label, line }: { label: string; line: React.ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const stuck = useStuck(ref)
+  return (
+    <div
+      ref={ref}
+      data-sticky-strip
+      data-stuck={stuck ? '' : undefined}
+      className="sticky z-30 -mx-1 pb-2 pt-1"
+      style={{ top: PINNED_TOP }}
+    >
+      <div className={cn('relative flex min-h-11 items-center justify-between gap-3 px-2', stuck && glassClass('bar', 'rounded-full px-4'))}>
+        {stuck && <GlassLayers />}
+        <h2 className="relative text-headline capitalize text-foreground">{label}</h2>
+        {line}
+      </div>
+    </div>
+  )
+}
 
 /** Under a filter the easy share is dropped: "88% easy" of the threshold runs alone says nothing about the week. */
 function PastWeekLine({ group, showEasy, weekTotal }: { group: WeekRow; showEasy: boolean; weekTotal: number | null }) {
@@ -95,11 +131,16 @@ const ROW_PX = 64
 /** A sorted list has no months: it grows by about a month's runs per block. */
 const ROWS_PER_BLOCK = 12
 
-function InsetRows({ items, efforts, types }: { items: ActivitySummary[]; efforts: Record<string, QualifiedEffort[]>; types: Record<string, ActivityType> }) {
+function InsetRows({ items, efforts, types, names }: {
+  items: ActivitySummary[]
+  efforts: Record<string, QualifiedEffort[]>
+  types: Record<string, ActivityType>
+  names: Record<string, string>
+}) {
   return (
     <div className="inset-group flex flex-col">
       {items.map((a) => (
-        <ActivityThumbRow key={a.id} activity={a} qualifiedEfforts={efforts[a.id]} type={types[a.id]} variant="inset" />
+        <ActivityThumbRow key={a.id} activity={a} qualifiedEfforts={efforts[a.id]} type={types[a.id]} name={names[a.id]} variant="inset" />
       ))}
     </div>
   )
@@ -120,11 +161,35 @@ function weekRows(groups: WeekGroup<ActivitySummary>[], currentWeekStart: string
 type ListBlock =
   | { kind: 'current'; week: WeekRow }
   | { kind: 'month'; key: string; label: string; km: number; runs: number; weeks: WeekRow[] }
+  | { kind: 'pause'; key: string; label: string }
 
-/** A month heading totals the weeks under it, so its km is the sum of the cards it heads. */
-function listBlocks(weeks: WeekRow[]): ListBlock[] {
+const monthIndex = (key: string) => Number(key.slice(0, 4)) * 12 + Number(key.slice(5, 7)) - 1
+const monthKey = (index: number) => `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, '0')}`
+
+/** Empty months between two run months, newest first: a break says it is one rather than vanish. */
+function pauseBlock(newer: string, older: string): ListBlock | null {
+  const months = monthIndex(newer) - monthIndex(older) - 1
+  if (months < 1) return null
+  const [first, last] = [monthKey(monthIndex(older) + 1), monthKey(monthIndex(newer) - 1)]
+  const name = (key: string) => formatDate(`${key}-01`, { precision: 'month', year: 'never' })
+  return { kind: 'pause', key: `pause-${first}`, label: t.activities.pause(months === 1 ? name(first) : `${name(first)} – ${name(last)}`, first.slice(0, 4), months) }
+}
+
+/**
+ * A week sits under the month of its Monday, but a month heading counts runs by their own date, this week's
+ * included: Sun Nov 1 in the week of Oct 26 is November's, as Plan counts it.
+ */
+export function listBlocks(weeks: WeekRow[]): ListBlock[] {
   const blocks: ListBlock[] = []
+  const byMonth = new Map<string, { km: number; runs: number }>()
   for (const week of weeks) {
+    for (const item of week.items) {
+      const month = item.date.slice(0, 7)
+      const total = byMonth.get(month) ?? { km: 0, runs: 0 }
+      total.km += item.distanceKm
+      total.runs += 1
+      byMonth.set(month, total)
+    }
     if (week.isCurrent) {
       blocks.push({ kind: 'current', week })
       continue
@@ -133,12 +198,19 @@ function listBlocks(weeks: WeekRow[]): ListBlock[] {
     const open = blocks[blocks.length - 1]
     if (open?.kind === 'month' && open.key === key) {
       open.weeks.push(week)
-      open.km += week.totalKm
-      open.runs += week.items.length
     } else {
+      const previous = [...blocks].reverse().find((block) => block.kind === 'month')
+      const gap = previous?.kind === 'month' ? pauseBlock(previous.key, key) : null
+      if (gap) blocks.push(gap)
       const label = formatDate(`${key}-01`, { precision: 'month', year: 'always', style: 'full' })
-      blocks.push({ kind: 'month', key, label, km: week.totalKm, runs: week.items.length, weeks: [week] })
+      blocks.push({ kind: 'month', key, label, km: 0, runs: 0, weeks: [week] })
     }
+  }
+  for (const block of blocks) {
+    if (block.kind !== 'month') continue
+    const total = byMonth.get(block.key)
+    block.km = total?.km ?? 0
+    block.runs = total?.runs ?? 0
   }
   return blocks
 }
@@ -173,6 +245,8 @@ interface Props {
   exploreCompletedSince?: Record<string, string>
   /** Session types that override the watch's, by activity id. */
   sessionTypes?: Record<string, ActivityType>
+  /** Session names that replace the run's own, by activity id. */
+  sessionNames?: Record<string, string>
 }
 
 export function ActivityListClient({
@@ -185,13 +259,13 @@ export function ActivityListClient({
   exploreAreas,
   explorePlans,
   exploreCompletedSince,
-  sessionTypes = {},
+  sessionTypes = NO_SESSION_TYPES,
+  sessionNames = {},
 }: Props) {
   const today = useToday(serverToday)
   // In the URL so /map can open on the map.
   const [viewParam, setViewParam] = useUrlParam('view')
   const view = activitiesView(viewParam)
-  const viewTabs = useSegmentedTabs({ ids: VIEWS, value: view, onChange: (next) => setViewParam(next === 'map' ? 'map' : null) })
   const [search, setSearch] = useState('')
   const [gearId, setGearId] = useUrlParam('shoe')
   const [groupParam, setGroupParam] = useUrlParam('group')
@@ -213,7 +287,9 @@ export function ActivityListClient({
   // Derived from the unfiltered set the page handed us, so the header and
   // the sheet's counts keep describing the archive rather than the filter.
   const totalKm = useMemo(() => initialItems.reduce((sum, a) => sum + a.distanceKm, 0), [initialItems])
-  const typeCounts = useMemo(() => countByType(initialItems), [initialItems])
+  // Filtered by the session the run was for, as its row is named: the watch can type a run/walk VO2 max.
+  const typedItems = useMemo(() => initialItems.map((a) => (sessionTypes[a.id] && sessionTypes[a.id] !== a.type ? { ...a, type: sessionTypes[a.id]! } : a)), [initialItems, sessionTypes])
+  const typeCounts = useMemo(() => countByType(typedItems), [typedItems])
   // "since May 2025", only when the page handed over the whole archive: a
   // first page's oldest run is not the first run.
   const firstMonth = useMemo(() => {
@@ -252,13 +328,13 @@ export function ActivityListClient({
   const typesKey = activeTypes?.join(',') ?? ''
   const matches = useMemo(
     () =>
-      queryRuns(initialItems, {
+      queryRuns(typedItems, {
         types: typesKey ? (typesKey.split(',') as ActivityQueryKind[]) : null,
         gearId,
         search: debouncedSearch,
         ...sortQuery(sort),
       }),
-    [initialItems, typesKey, gearId, debouncedSearch, sort],
+    [typedItems, typesKey, gearId, debouncedSearch, sort],
   )
   // The chip answers the tap at once; the list behind it renders just after.
   const items = useDeferredValue(matches)
@@ -342,202 +418,212 @@ export function ActivityListClient({
       : t.activities.weekLine.runs(matched)
   const totalsLabel = onlyGroup ? t.activities.filter.groupTotals[onlyGroup] : t.activities.filter.totalsCount
 
+  if (view === 'map') {
+    return (
+      <>
+        <h1 className="sr-only">{t.pages.activities.title}</h1>
+        {/* This device's today, so a page kept from another day still finds the right plan. */}
+        <GlobalMapWrapper
+          version={map.version}
+          clusterId={map.clusterId}
+          exploreAreas={exploreAreas}
+          explorePlans={explorePlans}
+          completedSince={exploreCompletedSince}
+          today={today}
+          onBack={() => setViewParam(null)}
+        />
+      </>
+    )
+  }
+
   return (
     <div className="flex flex-col gap-3">
-      <header>
-        <div className="flex items-center justify-between gap-4">
-          <h1 className="min-w-0 text-display text-foreground">{t.pages.activities.title}</h1>
-          <SegmentedTabs
-            tabs={viewTabs}
-            items={[
-              { id: 'list', label: t.activities.view.list },
-              { id: 'map', label: t.activities.view.map },
-            ]}
-            label={t.activities.view.label}
-            barMirror
-          />
+      <PageHeader
+        title={t.pages.activities.title}
+        action={
+          <button
+            type="button"
+            onClick={() => setViewParam('map')}
+            aria-label={t.activities.view.map}
+            // The compact top bar keeps this button once the page scrolls.
+            data-bar-action="map"
+            className={glassClass('bar', GLASS_CIRCLE)}
+          >
+            <GlassLayers />
+            <MapIcon size={20} strokeWidth={1.8} aria-hidden="true" />
+          </button>
+        }
+      >
+        <p className="text-[13px] leading-[18px] text-[var(--text-2)]">{archiveLine.join(' · ')}</p>
+      </PageHeader>
+
+      <div className="flex flex-col gap-3">
+        <div className="on-aura-group">
+          <i aria-hidden="true" className="on-aura-blur inset-0 rounded-full" />
+          <div className="on-aura flex h-11 items-center gap-2 rounded-full pl-3.5 pr-1.5 text-muted-foreground transition-shadow focus-within:shadow-[0_0_0_2px_var(--ring)]">
+            <label className="flex h-full min-w-0 flex-1 items-center gap-2">
+              <Search size={18} strokeWidth={2.2} aria-hidden="true" className="shrink-0" />
+              <input
+                type="text"
+                placeholder={t.activities.searchPlaceholder}
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                // 16 px, so iOS never zooms into the field.
+                className="h-full min-w-0 flex-1 bg-transparent text-base text-foreground placeholder:text-muted-foreground focus:outline-none"
+              />
+            </label>
+            <button
+              type="button"
+              onClick={() => setSheetOpen(true)}
+              aria-label={t.activities.filter.title}
+              aria-haspopup="dialog"
+              className="hit-44 relative flex size-9 shrink-0 items-center justify-center rounded-full text-foreground"
+            >
+              <SlidersHorizontal size={17} aria-hidden="true" />
+              {(sort !== 'newest' || hasActiveFilter) && (
+                <span aria-hidden="true" data-testid="sheet-dot" className="absolute right-0.5 top-0.5 size-2 rounded-full bg-accent" />
+              )}
+            </button>
+          </div>
         </div>
-        <p data-title-sub className="mt-0.5 text-[15px] leading-5 text-muted-foreground">{archiveLine.join(' · ')}</p>
-      </header>
 
-      <div {...viewTabs.panelProps} className="flex flex-col gap-3 outline-none">
-        {view === 'map' ? (
-          // This device's today, so a page kept from another day still finds the right plan.
-          <GlobalMapWrapper version={map.version} clusterId={map.clusterId} exploreAreas={exploreAreas} explorePlans={explorePlans} completedSince={exploreCompletedSince} today={today} />
-        ) : (
-          <>
-
-            <div className="on-aura-group">
-              <i aria-hidden="true" className="on-aura-blur inset-0 rounded-full" />
-              <label className="on-aura flex h-11 items-center gap-2 rounded-full px-3.5 text-muted-foreground transition-shadow focus-within:shadow-[0_0_0_2px_var(--ring)]">
-                <Search size={18} strokeWidth={2.2} aria-hidden="true" className="shrink-0" />
-                <input
-                  type="text"
-                  placeholder={t.activities.searchPlaceholder}
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  className="h-full min-w-0 flex-1 bg-transparent text-[17px] text-foreground placeholder:text-muted-foreground focus:outline-none"
-                />
-              </label>
-            </div>
-
-            {/* The rail reaches past its row, to the screen's edges and 36 pt down, so
-                its scroll box does not clip the chips' glass drop; what follows paints,
-                and takes taps, over that margin. One blur lies under the whole row, not
-                one per chip. */}
-            <div className="on-aura-group flex items-center gap-2">
-              <i aria-hidden="true" className="on-aura-blur on-aura-blur-row -inset-x-4 inset-y-0" />
-              <div className="-mx-4 -mb-9 -mt-1.5 flex min-w-0 flex-1 gap-2 overflow-x-auto px-4 pb-9 pt-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" data-testid="type-chips">
-                {filter.types.length > 0 ? (
-                  <Pill as="button" variant="selected" className="min-w-0 gap-1.5" onClick={() => setFilter(ALL_RUNS)} aria-label={t.activities.filter.clearTypes(pickedLabel)}>
-                    <span className="truncate">{pickedLabel}</span>
-                    <X size={14} aria-hidden="true" className="shrink-0" />
-                  </Pill>
-                ) : (
-                  GROUP_IDS.map((group) => (
-                    <Pill
-                      key={group}
-                      as="button"
-                      variant={filter.group === group ? 'selected' : 'onAura'}
-                      // 12 pt a side, so French's four fit beside the button at 393 pt.
-                      className="px-3"
-                      aria-pressed={filter.group === group}
-                      onClick={() => setFilter({ group, types: [] })}
-                    >
-                      {group === 'all' ? t.activities.all : t.activities.groups[group]}
-                    </Pill>
-                  ))
-                )}
-              </div>
-              <button
-                type="button"
-                onClick={() => setSheetOpen(true)}
-                aria-label={t.activities.filter.title}
-                aria-haspopup="dialog"
-                className="on-aura hit-44 relative flex size-9 shrink-0 items-center justify-center rounded-full text-foreground"
-              >
-                <SlidersHorizontal size={17} aria-hidden="true" />
-                {(sort !== 'newest' || hasActiveFilter) && (
-                  <span aria-hidden="true" data-testid="sheet-dot" className="absolute right-0.5 top-0.5 box-content size-2 rounded-full border-2 border-[var(--background)] bg-accent" />
-                )}
-              </button>
-            </div>
-
-            {gearId && (
-              <div>
-                <Pill as="button" variant="selected" className="gap-1.5" onClick={() => setGearId(null)} aria-label={t.activities.shoeFilter.clear}>
-                  {shoeNames[gearId] ?? gearId}
-                  <X size={14} aria-hidden="true" />
-                </Pill>
-              </div>
-            )}
-
-            {(hasActiveFilter || sort !== 'newest') && (
-              <div
-                className="flex items-center justify-between gap-3 rounded-xl border px-3 py-[9px] text-[12.5px]"
-                style={{
-                  background: 'color-mix(in srgb, var(--accent) 9%, var(--background))',
-                  borderColor: 'color-mix(in srgb, var(--accent) 22%, var(--background))',
-                }}
-                data-testid="filter-bar"
-              >
-                <p className="min-w-0 text-[var(--text-2)] text-pretty">
-                  {t.activities.filter.showing}{' '}
-                  <b className="font-semibold text-foreground">{countedLabel}</b>
-                  {hasActiveFilter && totalsLabel}
-                  {sort !== 'newest' && ` · ${t.activities.filter.sortedBy[sort]}`}
-                </p>
-                <button type="button" onClick={resetFilters} className="hit-44 shrink-0 font-medium text-accent-text">
-                  {t.activities.filter.clear}
-                </button>
-              </div>
-            )}
-
-            {items.length === 0 ? (
-              <div className={cardClass({ padding: 'none', className: 'py-12 text-center' })}>
-                <SearchX size={24} className="mx-auto text-subtle" />
-                <p className="mt-3 text-sm text-muted-foreground">
-                  {hasActiveFilter ? t.activities.emptyFiltered : t.activities.empty}
-                </p>
-                {hasActiveFilter && (
-                  <button
-                    onClick={resetFilters}
-                    className="mt-4 text-xs font-semibold text-accent-text transition-opacity hover:opacity-70"
-                  >
-                    {t.activities.resetFilters}
-                  </button>
-                )}
-              </div>
-            ) : blocks ? (
-              <div className="flex flex-col gap-3.5">
-                {shown!.map((block) =>
-                  block.kind === 'current' ? (
-                    // Its km and runs, not the plan: Today and Plan show the week against plan.
-                    <section key={block.week.key} id={`week-${block.week.key}`} className="scroll-mt-24" data-testid="current-week">
-                      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 px-1 pb-2">
-                        <h2 className="text-title-3 text-foreground">{t.activities.thisWeek}</h2>
-                        <span className="text-[13px] text-muted-foreground" data-testid="week-line">
-                          <span className={KM_STRONG}>{formatRanKm(block.week.totalKm)}</span> {t.units.km} · {t.activities.weekLine.runs(block.week.items.length)}
-                          {!hasActiveFilter && block.week.easyPct !== null && ` · ${t.activities.weekLine.easy(block.week.easyPct)}`}
-                        </span>
-                      </div>
-                      <div className={cardClass({ padding: 'none', overflow: true })}>
-                        <InsetRows items={block.week.items} efforts={qualifiedEffortsByActivityId} types={sessionTypes} />
-                      </div>
-                    </section>
-                  ) : (
-                    <section key={block.key} data-testid="month">
-                      {/* Sticky under the compact title bar while it shows; on a phone not
-                          otherwise (--sticky-alone, globals.css). */}
-                      <div
-                        data-sticky-strip
-                        className="sticky z-30 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 bg-background px-1 pb-2 pt-3.5 max-lg:bg-transparent"
-                        style={{ top: 'var(--sticky-top, var(--sticky-alone, var(--safe-top)))' }}
-                      >
-                        <h2 className="text-title-3 capitalize text-foreground">{block.label}</h2>
-                        <span className="text-[13px] text-muted-foreground" data-testid="month-line">
-                          {onlyGroup
-                            ? `${t.activities.filter.groupCount[onlyGroup](block.runs)} · ${formatKm(block.km)} ${t.units.km}`
-                            : `${formatKm(block.km)} ${t.units.km} · ${t.activities.weekLine.runs(block.runs)}`}
-                        </span>
-                      </div>
-                      <div className="flex flex-col gap-3">
-                        {block.weeks.map((g) => (
-                          // Off screen, a week is skipped by style and layout: the whole archive is one page.
-                          <section
-                            key={g.key}
-                            id={`week-${g.key}`}
-                            className={cardClass({ padding: 'none', overflow: true, className: 'scroll-mt-24 [content-visibility:auto]' })}
-                            style={{ containIntrinsicSize: `auto ${WEEK_HEADER_PX + g.items.length * ROW_PX}px` }}
-                            data-testid="week"
-                          >
-                            <div className="flex items-baseline justify-between gap-4 px-4 pb-1.5 pt-3.5">
-                              <h3 className="whitespace-nowrap text-headline text-foreground">{g.label}</h3>
-                              <PastWeekLine group={g} showEasy={!hasActiveFilter} weekTotal={hasActiveFilter ? (weekTotals?.get(g.key) ?? null) : null} />
-                            </div>
-                            <InsetRows items={g.items} efforts={qualifiedEffortsByActivityId} types={sessionTypes} />
-                          </section>
-                        ))}
-                      </div>
-                    </section>
-                  ),
-                )}
-              </div>
+        {/* The rail reaches past its row, to the screen's edges and 36 pt down, so
+            its scroll box does not clip the chips' glass drop; what follows paints,
+            and takes taps, over that margin. One blur lies under the whole row, not
+            one per chip. */}
+        <div className="on-aura-group flex items-center">
+          <i aria-hidden="true" className="on-aura-blur on-aura-blur-row -inset-x-4 inset-y-0" />
+          <div className="-mx-4 -mb-9 -mt-1.5 flex min-w-0 flex-1 gap-1.5 overflow-x-auto px-4 pb-9 pt-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" data-testid="type-chips">
+            {filter.types.length > 0 ? (
+              <Pill as="button" variant="selected" className="min-w-0 gap-1.5 text-sm" onClick={() => setFilter(ALL_RUNS)} aria-label={t.activities.filter.clearTypes(pickedLabel)}>
+                <span className="truncate">{pickedLabel}</span>
+                <X size={14} aria-hidden="true" className="shrink-0" />
+              </Pill>
             ) : (
-              // Separators start under the titles, past the 48 pt thumbs.
-              // Off screen, a row is skipped by style and layout, as a week is under the months.
-              <div className={cardClass({ padding: 'none', overflow: true, className: 'inset-group [--row-thumb-inset:78px] *:[content-visibility:auto] *:[contain-intrinsic-size:auto_72px]' })}>
-                {shownRows!.map((a) => (
-                  <ActivityThumbRow key={a.id} activity={a} qualifiedEfforts={qualifiedEffortsByActivityId[a.id]} type={sessionTypes[a.id]} />
-                ))}
-              </div>
+              GROUP_IDS.filter((group) => group === 'all' || filter.group === group || matchingCount(typeCounts, FILTER_GROUPS[group]) > 0).map((group) => (
+                <Pill
+                  key={group}
+                  as="button"
+                  variant={filter.group === group ? 'selected' : 'onAura'}
+                  className="px-3.5 text-sm"
+                  aria-pressed={filter.group === group}
+                  onClick={() => setFilter({ group, types: [] })}
+                >
+                  {group === 'all' ? t.activities.all : t.activities.groups[group]}
+                </Pill>
+              ))
             )}
+          </div>
+        </div>
 
-            {moreToShow && <div ref={setMoreNode} aria-hidden="true" className="h-px" />}
-            {items.length > 0 && !moreToShow && (
-              <p className="py-2 text-center text-xs text-subtle">{t.activities.endOfList}</p>
+        {gearId && (
+          <div>
+            <Pill as="button" variant="selected" className="gap-1.5" onClick={() => setGearId(null)} aria-label={t.activities.shoeFilter.clear}>
+              {shoeNames[gearId] ?? gearId}
+              <X size={14} aria-hidden="true" />
+            </Pill>
+          </div>
+        )}
+
+        {(hasActiveFilter || sort !== 'newest') && (
+          <div
+            className="flex items-center justify-between gap-3 rounded-xl border px-3 py-[9px] text-[12.5px]"
+            style={{
+              background: 'color-mix(in srgb, var(--accent) 9%, var(--background))',
+              borderColor: 'color-mix(in srgb, var(--accent) 22%, var(--background))',
+            }}
+            data-testid="filter-bar"
+          >
+            <p className="min-w-0 text-[var(--text-2)] text-pretty">
+              {t.activities.filter.showing}{' '}
+              <b className="font-semibold text-foreground">{countedLabel}</b>
+              {hasActiveFilter && totalsLabel}
+              {sort !== 'newest' && ` · ${t.activities.filter.sortedBy[sort]}`}
+            </p>
+            <button type="button" onClick={resetFilters} className="hit-44 shrink-0 font-medium text-accent-text">
+              {t.activities.filter.clear}
+            </button>
+          </div>
+        )}
+
+        {items.length === 0 ? (
+          <div className={cardClass({ padding: 'none', className: 'py-12 text-center' })}>
+            <SearchX size={24} className="mx-auto text-subtle" />
+            <p className="mt-3 text-sm text-muted-foreground">
+              {hasActiveFilter ? t.activities.emptyFiltered : t.activities.empty}
+            </p>
+            {hasActiveFilter && (
+              <button
+                onClick={resetFilters}
+                className="mt-4 text-xs font-semibold text-accent-text transition-opacity hover:opacity-70"
+              >
+                {t.activities.resetFilters}
+              </button>
             )}
-          </>
+          </div>
+        ) : blocks ? (
+          <div className="flex flex-col gap-3.5">
+            {shown!.map((block) =>
+              block.kind === 'pause' ? (
+                <p key={block.key} className="px-1 py-1 text-[13px] text-muted-foreground" data-testid="month-pause">{block.label}</p>
+              ) : block.kind === 'current' ? (
+                // Its km and runs, not the plan: Today and Plan show the week against plan.
+                <section key={block.week.key} id={`week-${block.week.key}`} className="scroll-mt-24" data-testid="current-week">
+                  <div className="flex min-h-11 items-center justify-between gap-3 px-1 pb-2">
+                    <h2 className="text-headline text-foreground">{t.activities.thisWeek}</h2>
+                    <SectionLine km={formatRanKm(block.week.totalKm)} rest={t.activities.weekLine.runs(block.week.items.length)} testId="week-line" />
+                  </div>
+                  <div className={cardClass({ padding: 'none', overflow: true })}>
+                    <InsetRows items={block.week.items} efforts={qualifiedEffortsByActivityId} types={sessionTypes} names={sessionNames} />
+                  </div>
+                </section>
+              ) : (
+                <section key={block.key} data-testid="month">
+                  <MonthHeading
+                    label={block.label}
+                    line={block.runs > 0 && (
+                      <SectionLine
+                        km={formatKm(block.km)}
+                        rest={onlyGroup ? t.activities.filter.groupCount[onlyGroup](block.runs) : t.activities.weekLine.runs(block.runs)}
+                        testId="month-line"
+                      />
+                    )}
+                  />
+                  <div className="flex flex-col gap-3">
+                    {block.weeks.map((g) => (
+                      // Off screen, a week is skipped by style and layout: the whole archive is one page.
+                      <section
+                        key={g.key}
+                        id={`week-${g.key}`}
+                        className={cardClass({ padding: 'none', overflow: true, className: 'scroll-mt-24 [content-visibility:auto]' })}
+                        style={{ containIntrinsicSize: `auto ${WEEK_HEADER_PX + g.items.length * ROW_PX}px` }}
+                        data-testid="week"
+                      >
+                        <div className="flex items-baseline justify-between gap-4 px-4 pb-1.5 pt-3.5">
+                          <h3 className="whitespace-nowrap text-headline text-foreground">{g.label}</h3>
+                          <PastWeekLine group={g} showEasy={!hasActiveFilter} weekTotal={hasActiveFilter ? (weekTotals?.get(g.key) ?? null) : null} />
+                        </div>
+                        <InsetRows items={g.items} efforts={qualifiedEffortsByActivityId} types={sessionTypes} names={sessionNames} />
+                      </section>
+                    ))}
+                  </div>
+                </section>
+              ),
+            )}
+          </div>
+        ) : (
+          // Separators start under the titles, past the 48 pt thumbs.
+          // Off screen, a row is skipped by style and layout, as a week is under the months.
+          <div className={cardClass({ padding: 'none', overflow: true, className: 'inset-group [--row-thumb-inset:78px] *:[content-visibility:auto] *:[contain-intrinsic-size:auto_72px]' })}>
+            {shownRows!.map((a) => (
+              <ActivityThumbRow key={a.id} activity={a} qualifiedEfforts={qualifiedEffortsByActivityId[a.id]} type={sessionTypes[a.id]} name={sessionNames[a.id]} />
+            ))}
+          </div>
+        )}
+
+        {moreToShow && <div ref={setMoreNode} aria-hidden="true" className="h-px" />}
+        {items.length > 0 && !moreToShow && (
+          <p className="py-2 text-center text-xs text-subtle">{t.activities.endOfList}</p>
         )}
       </div>
 

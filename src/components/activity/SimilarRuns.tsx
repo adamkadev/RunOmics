@@ -93,7 +93,7 @@ export function SimilarRuns({ data }: { data: SimilarRunsData }) {
         className="flex min-h-11 w-full items-center justify-between gap-3 px-5 py-3.5 text-left"
       >
         <span className="min-w-0">
-          <span className="block text-[15px] font-semibold text-foreground">{s.rowTitle(data.currentRank, data.count)}</span>
+          <span className="block text-[15px] font-semibold text-foreground text-pretty">{s.rowTitle(data.currentRank, data.count)}</span>
           <span className="block text-xs text-muted-foreground">
             {deltaSec <= 0 ? s.rowBest : s.rowDelta(deltaSec)}
           </span>

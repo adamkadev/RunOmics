@@ -35,20 +35,20 @@ async function latestRunWith(page: Page, t: Strings, has: (page: Page) => Locato
   const hrefs = await page.locator('main a[href^="/activities/"]').evaluateAll((links) => links.map((a) => a.getAttribute('href')!))
   for (const href of hrefs.slice(0, 15)) {
     await page.goto(href)
-    await expect(page.getByRole('tab', { name: t.activity.tabs.overview })).toBeVisible()
+    await expect(page.getByTestId('run-verdict')).toBeVisible()
     if ((await has(page).count()) > 0) return href
   }
   return null
 }
 
-const chartsTab = (t: Strings) => (page: Page) => page.getByRole('tab', { name: t.activity.tabs.charts })
+const chartsTab = (t: Strings) => (page: Page) => page.getByRole('link', { name: t.activity.tabs.charts })
 
 /** The folded Same route row, which reads either as the route's best or as the gap to it. */
 const sameRouteRow = (t: Strings) => (page: Page) =>
   page.getByRole('button', { expanded: false }).filter({ hasText: new RegExp(`${t.activity.similarRuns.rowBest}|s/km vs`) })
 
 test('Today', async ({ page }) => {
-  await open(page, '/', page.getByTestId('readiness-card'))
+  await open(page, '/', page.getByTestId('today-coach-read'))
   await expect(page).toHaveScreenshot('today.png', { mask: maps(page) })
 })
 
@@ -68,15 +68,15 @@ test('Activities, this week', async ({ page }) => {
 })
 
 test('Plan, this week', async ({ page }) => {
-  await open(page, '/plan', page.getByTestId('day-selector'))
+  await open(page, '/plan', page.getByTestId('week-agenda'))
   await expect(page).toHaveScreenshot('plan-week.png')
 })
 
 test('a run, Charts', async ({ page, t }) => {
   const href = await latestRunWith(page, t, chartsTab(t))
-  expect(href, 'a run with a Charts tab among the latest fifteen').not.toBeNull()
-  await open(page, `${href}?tab=charts`, page.getByRole('tab', { name: t.activity.tabs.charts, selected: true }))
-  await expect(page.getByTestId('chart-stack')).toBeVisible()
+  expect(href, 'a run with a Charts section among the latest fifteen').not.toBeNull()
+  await open(page, href!, page.getByTestId('chart-stack'))
+  await page.getByTestId('chart-stack').scrollIntoViewIfNeeded()
   await expect(page).toHaveScreenshot('run-charts.png', { fullPage: true, mask: maps(page) })
 })
 

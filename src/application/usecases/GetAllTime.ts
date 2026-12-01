@@ -1,6 +1,10 @@
 import type { Activity } from '@/domain/activity/types'
 import { getAllActivities } from '@/infrastructure/repositories/JsonActivityRepository'
-import { isoDate, startOfWeek } from '@/lib/calendarDate'
+import { getAthleteProfile } from '@/infrastructure/repositories/JsonAthleteRepository'
+import { runningSinceBefore, type RunningSince } from '@/domain/athlete/runningSince'
+import { DAY_MS, isoDate, startOfWeek } from '@/lib/calendarDate'
+
+const DAYS_PER_MONTH = 365.25 / 12
 
 export interface AllTimeYear {
   year: number
@@ -9,8 +13,12 @@ export interface AllTimeYear {
   hours: number
   /** The year's months from the first run on, this one included: 8 for a first year from May. */
   months: number
-  /** Km a month over those months, which compares a partial first year fairly. */
+  /** Km a month over the months run, which compares a partial year, or one with a break, fairly. */
   kmPerMonth: number
+  /** Those months with a run: fewer than `months` across a break. */
+  monthsRun: number
+  /** Km a week over the days of the months run, cut to the first run and today. */
+  kmPerWeek: number
 }
 
 export interface AllTimeMonth {
@@ -58,6 +66,13 @@ function monthsBetween(from: string, to: string): string[] {
     }
   }
   return keys
+}
+
+function daysRun(key: string, since: string, today: string): number {
+  const [year, month] = key.split('-').map(Number) as [number, number]
+  const first = Math.max(Date.UTC(year, month - 1, 1), Date.parse(`${since}T00:00:00Z`))
+  const last = Math.min(Date.UTC(year, month, 0), Date.parse(`${today}T00:00:00Z`))
+  return last >= first ? (last - first) / DAY_MS + 1 : 0
 }
 
 export function allTimeView(
@@ -109,13 +124,19 @@ export function allTimeView(
   const years = Array.from({ length: currentYear - firstYear + 1 }, (_, i) => firstYear + i).map((year) => {
     const entry = byYear.get(year)
     const months = monthly.filter((m) => m.year === year).length
+    const runMonths = monthly.filter((m) => m.year === year && m.km > 0)
+    const monthsRun = runMonths.length
+    const runDays = since ? runMonths.reduce((sum, m) => sum + daysRun(m.key, since, today), 0) : 0
     return {
       year,
       km: Math.round(entry?.km ?? 0),
       runs: entry?.runs ?? 0,
       hours: Math.round(entry?.hours ?? 0),
       months,
-      kmPerMonth: months > 0 ? Math.round((entry?.km ?? 0) / months) : 0,
+      monthsRun,
+      // Over the days run, as km a week is: a first month begun late would otherwise drag the year's month down.
+      kmPerMonth: runDays > 0 ? Math.round(((entry?.km ?? 0) / runDays) * DAYS_PER_MONTH) : monthsRun > 0 ? Math.round((entry?.km ?? 0) / monthsRun) : 0,
+      kmPerWeek: runDays > 0 ? Math.round(((entry?.km ?? 0) / runDays) * 7) : 0,
     }
   })
   const bestMonth = monthly.reduce<AllTimeMonth | null>((best, m) => (!best || m.km > best.km ? m : best), null)
@@ -140,6 +161,7 @@ export function allTimeView(
   }
 }
 
-export function getAllTime(today: string): AllTimeView {
-  return allTimeView(getAllActivities(), today)
+export function getAllTime(today: string): AllTimeView & { runningSince: RunningSince | null } {
+  const view = allTimeView(getAllActivities(), today)
+  return { ...view, runningSince: runningSinceBefore(getAthleteProfile().runningSince, view.since, today) }
 }

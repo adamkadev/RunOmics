@@ -8,10 +8,8 @@ import {
   type ExploreRequestType,
   type ExploreResponse,
   type ExploreResults,
-  type LonLat,
   type RequestOf,
   type RoutePlanRequest,
-  type RouteStartRequest,
   type ScoreRoutesRequest,
   type TrackBuffers,
 } from './workerProtocol'
@@ -33,7 +31,6 @@ export interface ExploreEngine {
   coverage(ref: ExploreAreaRef, options: CoverageOptions): Promise<AreaCoverage>
   /** Best first; new ground is measured against every run sent, whatever the filters. */
   scoreRoutes(ref: ExploreAreaRef, request: ScoreRoutesRequest): Promise<ScoredRoute[]>
-  routeStart(ref: ExploreAreaRef, request: RouteStartRequest): Promise<LonLat | null>
   routePlan(ref: ExploreAreaRef, request: RoutePlanRequest): Promise<RoutePlan | null>
   /** The ids of `ids` not sent to the worker yet, so a caller can pack only those. */
   unsent(ref: ExploreAreaRef, ids: readonly string[]): string[]
@@ -179,19 +176,13 @@ export function createExploreEngine(createWorker: () => Worker): ExploreEngine {
 
   async function scoreRoutes(ref: ExploreAreaRef, request: ScoreRoutesRequest): Promise<ScoredRoute[]> {
     await loadArea(ref)
-    const { candidates, targetM, prefs, context } = request
-    return call<'scoreRoutes'>({ type: 'scoreRoutes', areaKey: areaKey(ref), candidates, targetM, prefs, ...(context ? { context } : {}) })
-  }
-
-  async function routeStart(ref: ExploreAreaRef, request: RouteStartRequest): Promise<LonLat | null> {
-    await loadArea(ref)
-    const { unitId, avoid } = request
-    return call<'routeStart'>({ type: 'routeStart', areaKey: areaKey(ref), unitId, ...(avoid?.length ? { avoid: [...avoid] } : {}) })
+    const { candidates, targetM, prefs, context, unitId } = request
+    return call<'scoreRoutes'>({ type: 'scoreRoutes', areaKey: areaKey(ref), candidates, targetM, prefs, ...(context ? { context } : {}), ...(unitId ? { unitId } : {}) })
   }
 
   async function routePlan(ref: ExploreAreaRef, request: RoutePlanRequest): Promise<RoutePlan | null> {
     await loadArea(ref)
-    const { unitId, origin, home, homeFromTracks, distanceM, seeds, avoid } = request
+    const { unitId, origin, home, homeFromTracks, distanceM, seeds } = request
     return call<'routePlan'>({
       type: 'routePlan',
       areaKey: areaKey(ref),
@@ -201,7 +192,6 @@ export function createExploreEngine(createWorker: () => Worker): ExploreEngine {
       homeFromTracks,
       distanceM,
       seeds: [...seeds],
-      ...(avoid?.length ? { avoid: [...avoid] } : {}),
     })
   }
 
@@ -215,7 +205,6 @@ export function createExploreEngine(createWorker: () => Worker): ExploreEngine {
     addTracks,
     coverage,
     scoreRoutes,
-    routeStart,
     routePlan,
     unsent,
     dispose: () => reset(new Error('The Explore engine was disposed')),

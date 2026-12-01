@@ -19,6 +19,7 @@ function shoe(over: Partial<ShoeStats>): ShoeStats {
     kmPerWeek: 10,
     wearPercent: 15,
     nearingLimit: false,
+    carriedWorkouts: true,
     ...over,
   }
 }
@@ -71,7 +72,7 @@ describe('ShoesGrid', () => {
     expect(barWidths(container)).toEqual(['60.4%', '5.3%'])
   })
 
-  it('writes km / limit, runs, last run and role in the meta line, and the page\'s context line', () => {
+  it('writes km, runs and last run in the meta line, an everyday pair with no role, and the page\'s context line', () => {
     const thisYear = new Date().getFullYear()
     render(
       <ShoesGrid
@@ -82,18 +83,25 @@ describe('ShoesGrid', () => {
 
     expect(screen.getByText(t.shoes.hero.usage(3, 6))).toBeInTheDocument()
     const meta = screen.getAllByTestId('shoe-meta')[1]!.textContent
-    expect(meta).toBe(`${t.shoes.kmOf('150', '1,000')} · ${t.shoes.runs(12)} · ${t.shoes.lastRun('Sep 17')} · ${t.shoes.roles.daily}`)
+    expect(meta).toBe(`150 km · ${t.shoes.runs(12)} · ${t.shoes.lastRun('Sep 17')}`)
   })
 
-  it('keys the retire-from-workouts tick once when every pair shares it', () => {
+  it('explains the shared limit and tick once, in a footnote inside the card', () => {
     render(<ShoesGrid shoes={[shoe({ gearId: 'a' }), shoe({ gearId: 'b', totalKm: 300, wearPercent: 30 })]} />)
 
-    expect(screen.getByTestId('shoes-tick-key').textContent).toBe(t.shoes.detail.retireFromWorkouts('800'))
+    expect(screen.getByTestId('shoes-tick-key').textContent).toBe(t.shoes.tickFootnote('1,000', '800'))
     expect(screen.queryAllByTestId('wear-tick-label')).toHaveLength(0)
     expect(screen.getAllByTestId('wear-tick')).toHaveLength(2)
   })
 
-  it('pills a pair to replace soon under its km left, in warn, and links to it from Shoes', () => {
+  it('leaves the retire-from-workouts tick off a pair that never carried a workout', () => {
+    render(<ShoesGrid shoes={[shoe({ gearId: 'a', carriedWorkouts: false })]} />)
+
+    expect(screen.queryByTestId('shoes-tick-key')).toBeNull()
+    expect(screen.queryAllByTestId('wear-tick')).toHaveLength(0)
+  })
+
+  it('marks a pair to replace soon beside its name and its km left in warn, and links to it from Shoes', () => {
     render(<ShoesGrid shoes={[shoe({ gearId: 'a', totalKm: 716, wearPercent: 72 }), shoe({ gearId: 'b' })]} />)
 
     const [soon, fresh] = screen.getAllByTestId('shoe-card')
@@ -101,6 +109,8 @@ describe('ShoesGrid', () => {
     expect(pill.textContent).toBe(t.shoes.status.watch)
     expect(pill.style.color).toBe('var(--warn)')
     expect(fresh!.querySelector('[data-testid="shoe-verdict-pill"]')).toBeNull()
+    expect(soon!.querySelector('b + [data-testid="shoe-verdict-pill"]')).not.toBeNull()
+    expect(soon!.textContent).not.toContain('Nimbus')
     expect(soon!.getAttribute('href')).toBe('/shoes/a?from=shoes')
   })
 
@@ -131,7 +141,7 @@ describe('ShoesGrid', () => {
       />,
     )
 
-    expect(screen.getByText(t.shoes.retiredSection(1))).toBeInTheDocument()
+    expect(screen.getByText(t.shoes.retiredSection)).toBeInTheDocument()
     const row = screen.getByTestId('retired-row')
     expect(row.textContent).toContain('Cloudrun 3')
     expect(row.textContent).toContain(t.shoes.runs(9))
@@ -139,13 +149,12 @@ describe('ShoesGrid', () => {
     expect(barWidths(container)).toEqual([])
   })
 
-  it('opens the comparison from an outline card', () => {
-    render(<ShoesGrid shoes={[shoe({})]} compare={<p>comparison</p>} />)
+  it('opens the comparison from the last row of the retired group', () => {
+    render(<ShoesGrid shoes={[shoe({}), shoe({ gearId: 'r', retired: true })]} compare={<p>comparison</p>} />)
 
-    expect(screen.getByText(t.shoes.comparison.title)).toBeInTheDocument()
     expect(screen.getByText(t.shoes.comparison.subtitle)).toBeInTheDocument()
-    const card = screen.getByText('comparison').closest('details')!
-    expect(card.className).toContain('border')
-    expect(card.className).not.toContain('glass-card')
+    const group = screen.getByTestId('shoes-retired')
+    expect(group.textContent).toContain(t.shoes.comparison.title)
+    expect(screen.getByText('comparison').closest('details')!.previousElementSibling).toBe(screen.getByTestId('retired-row'))
   })
 })

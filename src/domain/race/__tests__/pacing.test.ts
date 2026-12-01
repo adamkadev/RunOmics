@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { closingPace, evenSplit, pacingCheckpoints, predictionChange } from '../pacing'
+import { evenSplit, pacingCheckpoints, predictionChange } from '../pacing'
 
 describe('pacingCheckpoints', () => {
   it('splits a half every 5 km and ends on the line', () => {
@@ -26,27 +26,14 @@ describe('predictionChange', () => {
     { date: '2026-10-21', seconds: 5730 },
   ]
 
-  it('compares the latest with the first point inside the window, over the weeks it spans', () => {
-    expect(predictionChange(points, 84)).toEqual({ seconds: -60, perWeek: -5, weeks: 12 })
-    expect(predictionChange(points.slice(-2), 84)).toEqual({ seconds: -30, perWeek: -7.5, weeks: 4 })
-    expect(predictionChange([{ date: '2026-10-20', seconds: 5760 }, { date: '2026-10-24', seconds: 5748 }], 84)).toEqual({ seconds: -12, perWeek: -12, weeks: 1 })
+  it('compares the latest with the first point it is given, over the weeks it spans', () => {
+    expect(predictionChange(points)).toEqual({ seconds: -70, perWeek: -70 / 16, weeks: 16 })
+    expect(predictionChange(points.slice(-2))).toEqual({ seconds: -30, perWeek: -7.5, weeks: 4 })
+    expect(predictionChange([{ date: '2026-10-20', seconds: 5760 }, { date: '2026-10-24', seconds: 5748 }])).toEqual({ seconds: -12, perWeek: -12, weeks: 1 })
   })
 
-  it('is null without an earlier point in the window', () => {
-    expect(predictionChange(points.slice(-1), 84)).toBeNull()
-    expect(predictionChange([], 84)).toBeNull()
-  })
-})
-
-describe('closingPace', () => {
-  it('spreads the gap over the weeks it prints, rounded up', () => {
-    expect(closingPace(100, 70)).toEqual({ perWeek: 10, weeks: 10 })
-    expect(closingPace(101, 70)).toEqual({ perWeek: 11, weeks: 10 })
-    expect(closingPace(30, 9)).toEqual({ perWeek: 30, weeks: 1 })
-  })
-
-  it('is null inside the target or under half a week out', () => {
-    expect(closingPace(-5, 70)).toBeNull()
-    expect(closingPace(30, 3)).toBeNull()
+  it('is null without an earlier point', () => {
+    expect(predictionChange(points.slice(-1))).toBeNull()
+    expect(predictionChange([])).toBeNull()
   })
 })

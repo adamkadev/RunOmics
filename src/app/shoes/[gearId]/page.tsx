@@ -2,36 +2,38 @@ import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { ChevronRight } from 'lucide-react'
 import { getShoeDetail, type ShoeTypeBucket } from '@/application/usecases/GetShoeDetail'
+import { shoeTypeBucket } from '@/domain/shoe/types'
 import { getShoeStats } from '@/application/usecases/GetShoeStats'
 import { getShoeVerdictInsight } from '@/application/usecases/GetShoeVerdictInsight'
 import { getShoeRegistry } from '@/infrastructure/repositories/JsonShoeRepository'
 import { wearOutlook, weeksInRotation } from '@/domain/shoe/wearStatus'
 import { ShoeBackButton } from '@/components/shoes/ShoeBackButton'
+import { PageHeader } from '@/components/layout/PageHeader'
 import { cardClass } from '@/components/ui/Card'
 import { Unit } from '@/components/ui/Stat'
 import { EYEBROW_CLASS } from '@/components/ui/SectionLabel'
-import { TypeDot } from '@/components/ui/TypeDot'
 import { VerdictBlock, type VerdictTone } from '@/components/ui/Verdict'
 import { zoneColor } from '@/lib/colors'
 import Link from 'next/link'
 import { GARMIN_GEAR_URL, WEAR_COLOR, shoeProjection, shoeWearCopy } from '@/components/shoes/shoeWear'
 import { isWatchId } from '@/lib/garminConnect'
 import { WearBar } from '@/components/shoes/WearBar'
-import { formatClock, formatDate, formatDateRange, formatDistance, formatKm } from '@/lib/formatters'
+import { formatClock, formatDate, formatDateRange, formatDistance, formatKm, formatPercent } from '@/lib/formatters'
 import { t } from '@/i18n'
-import { activityTitle, intendedType } from '@/lib/activityTitle'
+import { activityTitle } from '@/lib/activityTitle'
+import { sessionNames } from '@/components/activity/activityViews'
+import { getRunSessions } from '@/application/coaching/GetCoachingView'
 import { loadData } from '@/application/usecases/LoadData'
 
-export const revalidate = 3600
+export const revalidate = 86400
 
 const TITLE = 'text-[15px] font-semibold text-foreground'
 
 const VERDICT_TONE: Record<'watch' | 'replace', VerdictTone> = { watch: 'warn', replace: 'neg' }
 
-// Activity-type colours, so each dot in the run list has its colour in the bar and legend.
+// Plan's colours, so each dot in the run list has its colour in the bar and legend.
 const BUCKET_COLOR: Record<ShoeTypeBucket, string> = {
   base: zoneColor(2),
-  tempo: zoneColor(3),
   threshold: zoneColor(4),
   intervals: zoneColor(5),
 }
@@ -39,7 +41,7 @@ const BUCKET_COLOR: Record<ShoeTypeBucket, string> = {
 function typeShareLabel(bucket: ShoeTypeBucket): string {
   if (bucket === 'base') return t.shoes.easy
   if (bucket === 'intervals') return t.shoes.detail.typeShareLabels.intervals
-  return t.activityTypes[bucket === 'tempo' ? 'Tempo' : 'Threshold']
+  return t.activityTypes.Threshold
 }
 
 const RECENT_RUNS = 5
@@ -87,6 +89,7 @@ export default async function ShoeDetailPage({
   const lastWornDate = shoe.activities[0]?.date ?? null
   const weeksWorn = weeksInRotation(shoe.firstUsedDate, lastWornDate)
   const avgRunKm = shoe.activities.length > 0 ? shoe.totalKm / shoe.activities.length : null
+  const carriedWorkouts = shoe.activities.some((a) => a.type !== 'Base')
 
   const runOutLine = shoeProjection(shoe, weeksRemaining)
 
@@ -119,13 +122,12 @@ export default async function ShoeDetailPage({
   const typeShareEntries: { bucket: ShoeTypeBucket; percent: number }[] = (
     [
       { bucket: 'base', percent: shoe.typeShare.base },
-      { bucket: 'tempo', percent: shoe.typeShare.tempo },
       { bucket: 'threshold', percent: shoe.typeShare.threshold },
       { bucket: 'intervals', percent: shoe.typeShare.intervals },
     ] as const
   ).filter((entry) => entry.percent >= TYPE_SHARE_FLOOR)
 
-  const keySessionShare = shoe.typeShare.tempo + shoe.typeShare.threshold + shoe.typeShare.intervals
+  const keySessionShare = shoe.typeShare.threshold + shoe.typeShare.intervals
   const usageInsight = shoe.retired
     ? keySessionShare > 50
       ? d.whatItWasFor.keySessionPair(keySessionShare)
@@ -136,23 +138,18 @@ export default async function ShoeDetailPage({
 
   const s = t.shoes
   const runs = shoe.activities.slice(0, RECENT_RUNS)
+  const names = sessionNames(getRunSessions(), runs)
 
   return (
     <div className="flex flex-col gap-3.5">
-      <header className="mb-1.5">
-        <ShoeBackButton className="mb-3.5" />
-        <div className="flex items-end justify-between gap-4">
-          <div className="min-w-0">
-            <p className="flex items-center gap-2 text-xs text-muted-foreground" data-testid="shoe-eyebrow">
-              {!shoe.retired && shoe.firstUsedDate ? s.since(shoe.brand, formatMonthYear(shoe.firstUsedDate)) : shoe.brand}
-              {shoe.retired && (
-                <span className="rounded-md bg-[var(--surface-2)] px-2 py-0.5 text-caption font-semibold text-muted-foreground">{s.retired}</span>
-              )}
-            </p>
-            <h1 className="mt-1 text-display text-foreground">{shoe.name}</h1>
-          </div>
-          {/* Limits, roles and retirement are set on the watch, so Edit opens its app. */}
-          {!shoe.retired && isWatchId(shoe.gearId) && (
+      <PageHeader
+        back={<ShoeBackButton />}
+        title={shoe.name}
+        className="mb-1.5"
+        action={
+          // Limits, roles and retirement are set on the watch, so Edit opens its app.
+          !shoe.retired &&
+          isWatchId(shoe.gearId) && (
             <a
               href={GARMIN_GEAR_URL}
               target="_blank"
@@ -162,9 +159,17 @@ export default async function ShoeDetailPage({
             >
               {s.edit}
             </a>
+          )
+        }
+      >
+        {/* Under the title, clear of the status bar the top of the page sits under. */}
+        <p className="flex items-center gap-2 text-footnote text-muted-foreground" data-testid="shoe-eyebrow">
+          {!shoe.retired && shoe.firstUsedDate ? s.since(shoe.brand, formatMonthYear(shoe.firstUsedDate)) : shoe.brand}
+          {shoe.retired && (
+            <span className="rounded-md bg-[var(--surface-2)] px-2 py-0.5 text-caption font-semibold text-muted-foreground">{s.retired}</span>
           )}
-        </div>
-      </header>
+        </p>
+      </PageHeader>
 
       <section className={cardClass({ className: 'flex flex-col gap-3' })} data-testid="shoe-hero">
         {shoe.retired ? (
@@ -196,8 +201,8 @@ export default async function ShoeDetailPage({
             <WearBar
               totalKm={shoe.totalKm}
               maxKm={shoe.maxKm}
-              tickKm={shoe.alertThresholdKm}
-              tickLabel={d.retireFromWorkouts(formatKm(shoe.alertThresholdKm))}
+              tickKm={carriedWorkouts ? shoe.alertThresholdKm : null}
+              tickLabel={carriedWorkouts ? d.retireFromWorkouts(formatKm(shoe.alertThresholdKm)) : undefined}
               limitLabel={d.limitTick(formatKm(shoe.maxKm))}
               size="md"
             />
@@ -248,7 +253,7 @@ export default async function ShoeDetailPage({
             {typeShareEntries.map((entry) => (
               <span key={entry.bucket} className="flex items-center gap-1.5">
                 <span aria-hidden className="size-[7px] rounded-full" style={{ background: BUCKET_COLOR[entry.bucket] }} />
-                {typeShareLabel(entry.bucket)} <b className="font-semibold text-foreground">{entry.percent}%</b>
+                {typeShareLabel(entry.bucket)} <b className="font-semibold text-foreground">{formatPercent(entry.percent)}</b>
               </span>
             ))}
           </div>
@@ -260,7 +265,7 @@ export default async function ShoeDetailPage({
         <div className="flex items-baseline justify-between gap-2 px-1 pt-2">
           <h2 className={TITLE}>{shoe.retired ? s.lastRuns : d.activitiesTitleActive}</h2>
           {shoe.activities.length > RECENT_RUNS && (
-            <Link href={`/activities?shoe=${shoe.gearId}`} className="inline-flex shrink-0 items-center gap-0.5 text-[13px] font-medium text-accent-text transition-opacity hover:opacity-80">
+            <Link href={`/activities?shoe=${shoe.gearId}`} className="hit-44 inline-flex shrink-0 items-center gap-0.5 text-[13px] font-medium text-accent-text transition-opacity hover:opacity-80">
               {d.allActivitiesCount(shoe.activities.length)}
               <ChevronRight size={14} strokeWidth={2.2} aria-hidden="true" className="shrink-0" />
             </Link>
@@ -278,9 +283,9 @@ export default async function ShoeDetailPage({
                 href={`/activities/${a.id}`}
                 className="flex items-center gap-3 border-b border-border px-5 py-[13px] transition-colors last:border-b-0 hover:bg-[var(--surface-2)] active:bg-[var(--surface-2)]"
               >
-                <TypeDot type={intendedType(a)} size={8} />
+                <span aria-hidden data-bucket={shoeTypeBucket(a.type)} className="size-2 shrink-0 rounded-full" style={{ background: BUCKET_COLOR[shoeTypeBucket(a.type)] }} />
                 <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span className="break-words text-sm font-semibold text-pretty text-foreground">{activityTitle(a)}</span>
+                  <span className="break-words text-sm font-semibold text-pretty text-foreground">{names[a.id] ?? activityTitle(a)}</span>
                   <span className="truncate text-xs text-muted-foreground">
                     {[formatDate(a.date), a.rpe !== null ? t.activities.row.rpeValue(a.rpe) : null].filter(Boolean).join(' · ')}
                   </span>

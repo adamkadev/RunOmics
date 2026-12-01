@@ -15,11 +15,10 @@ describe('PaceHrPreview', () => {
     expect(Math.max(...pace)).toBeLessThan(Math.min(...hr))
   })
 
-  it('labels where the lines start and end', () => {
+  it('names the run distance', () => {
     render(<PaceHrPreview paceSamples={[300, 290, 310]} hrSamples={null} distanceKm={11.51} />)
 
-    const ends = screen.getByTestId('preview-ends')
-    expect(ends.children[0]!.textContent).toBe(t.activity.pacePreview.start)
-    expect(ends.children[1]!.textContent).toBe(`11.5 ${t.units.km}`)
+    expect(screen.getByRole('heading', { name: t.activity.pacePreview.title })).toBeInTheDocument()
+    expect(screen.getByTestId('preview-distance').textContent).toBe(`11.5 ${t.units.km}`)
   })
 })

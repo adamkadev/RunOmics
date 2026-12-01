@@ -63,26 +63,23 @@ describe('GoalsClient', () => {
     expect(t.goals.noGoalYear(2027)).toBe('No goal set for 2027')
   })
 
-  it('puts the year stepper in the button row, the title on its own row', () => {
+  it('puts the back button and the title on one row, the plain year row under it', () => {
     render(<GoalsClient data={data()} today={TODAY} back={<button type="button">Back</button>} />)
     const title = screen.getByRole('heading', { level: 1 })
-    const row = screen.getByTestId('year-stepper').parentElement!
-    expect(row.contains(title)).toBe(false)
+    const row = title.parentElement!
     expect(row.firstElementChild!.textContent).toBe('Back')
-    expect(row.lastElementChild).toBe(screen.getByTestId('year-stepper'))
-    expect(row.className).toContain('justify-between')
-    expect(title.parentElement!.children).toHaveLength(2)
-    expect(title.previousElementSibling).toBe(row)
+    expect(row.lastElementChild).toBe(title)
+    expect(screen.getByTestId('goals-year').closest('header')).toBeNull()
   })
 
   it('steps through the years, past ones included', () => {
     render(<GoalsClient data={data()} today={TODAY} />)
     fireEvent.click(screen.getByRole('button', { name: t.goals.prevYear }))
-    expect(screen.getByTestId('year-stepper').textContent).toBe('2025')
+    expect(screen.getByTestId('goals-year').textContent).toBe('2025')
     expect(screen.getByRole('button', { name: t.goals.prevYear })).toBeDisabled()
     fireEvent.click(screen.getByRole('button', { name: t.goals.nextYear }))
     fireEvent.click(screen.getByRole('button', { name: t.goals.nextYear }))
-    expect(screen.getByTestId('year-stepper').textContent).toBe('2027')
+    expect(screen.getByTestId('goals-year').textContent).toBe('2027')
     expect(screen.getByRole('button', { name: t.goals.nextYear })).toBeDisabled()
     expect(screen.getByTestId('season-card').textContent).toContain('Spring Half')
   })

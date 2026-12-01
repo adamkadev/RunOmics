@@ -1,3 +1,4 @@
+import { thresholdReadings } from './GetThresholdHistory'
 import type { Activity } from '@/domain/activity/types'
 import type { OfficialRaceResult } from '@/domain/activity/raceResult'
 import type { CoachingPlan, NumberRange } from '@/domain/coaching/types'
@@ -20,17 +21,15 @@ import {
 } from '@/domain/training/cycleCheckpoint'
 import { round } from '@/lib/math'
 import { appTodayIso } from '@/lib/calendarDate'
-import { CONTROLLED_THRESHOLD, type RepLengthClass } from '@/application/coaching/controlledThreshold'
-import { controlledStep, prescriptionsByDate, readControlledSession, type ControlledSessionReading } from '@/application/coaching/autoregulation'
+import type { RepLengthClass } from '@/application/coaching/controlledThreshold'
+import { controlledStep, fiveKCheckRuns, prescriptionsByDate, readControlledSession, type ControlledSessionReading } from '@/application/coaching/autoregulation'
 import { adjustedEfficiencyFactor } from './GetAnalyticsData'
 import { buildTimeSeries } from './GetTrainingLoad'
 import { getRecoveryHistory } from './GetLoadRecovery'
 import { getAllActivities } from '@/infrastructure/repositories/JsonActivityRepository'
 import { getAthleteProfile } from '@/infrastructure/repositories/JsonAthleteRepository'
-import { getAthleteHistory } from '@/infrastructure/repositories/JsonAthleteHistoryRepository'
 import { JsonCoachingRepository } from '@/infrastructure/repositories/JsonCoachingRepository'
 import { getOfficialRaceResults } from '@/infrastructure/repositories/JsonRaceResultRepository'
-import { getThresholdSamples } from '@/infrastructure/repositories/JsonThresholdHistoryRepository'
 import { getVo2maxSamples } from '@/infrastructure/repositories/JsonVo2maxHistoryRepository'
 
 export interface Pair<T = number> {
@@ -69,6 +68,12 @@ export interface CycleCheckpoint {
   lthr: Pair<DatedValue> | null
   restingHr: Pair | null
   ctl: Pair | null
+  /** Weeks of the previous cycle with a run: under four, the page is a starting point rather than a comparison. */
+  previousRunWeeks: number
+  /** This cycle's fastest 5 km inside a run, and the last earlier day one was as fast (null: never). */
+  bestFiveK?: { date: string; seconds: number; fasterBefore: string | null } | null
+  /** Median easy pace of the cycle's first easy runs, then its latest. */
+  easyPaceTrend?: { from: number; to: number } | null
 }
 
 export interface CheckpointInputs {
@@ -139,23 +144,36 @@ function thresholdGroup(
 }
 
 function fiveKChecks(activities: Activity[], plans: CoachingPlan[], officialResults: CheckpointInputs['officialResults']): FiveKCheck[] {
-  const { min, max } = CONTROLLED_THRESHOLD.fitnessCheck.distanceKm
-  const byDate = prescriptionsByDate(plans)
-  // A 5K is a measured course: the chip time when there is one, never the GPS distance.
-  const chip = new Map(officialResults.filter((result) => result.distanceMeters === 5_000).map((result) => [result.activityId, result.chipTimeSeconds]))
-  return activities
-    .filter((activity) => activity.distanceKm >= min && activity.distanceKm <= max
-      && (activity.type === 'Race' || (byDate.get(day(activity)) ?? []).some((workout) => workout.type === 'race')))
-    .map((activity) => {
-      const seconds = chip.get(activity.id) ?? activity.durationSeconds
-      return { date: day(activity), seconds, vdot: round(vdotFromEffort(5, seconds), 1) }
-    })
-    .sort((left, right) => left.date.localeCompare(right.date))
+  return fiveKCheckRuns(activities, prescriptionsByDate(plans), officialResults)
+    .map(({ date, seconds }) => ({ date, seconds, vdot: round(vdotFromEffort(5, seconds), 1) }))
 }
 
 function datedPair(samples: DatedValue[], cycle: CheckpointCycle): Pair<DatedValue> | null {
   if (samples.length === 0) return null
   return pairOf(readingOn(samples, cycle.previous.end), readingOn(samples, cycle.asOf))
+}
+
+function bestFiveKIn(activities: Activity[], window: DateWindow): CycleCheckpoint['bestFiveK'] {
+  const efforts = activities.flatMap((activity) => {
+    const seconds = activity.bestEfforts?.['5k']
+    return seconds ? [{ date: day(activity), seconds: Math.round(seconds) }] : []
+  })
+  const best = efforts.filter((effort) => inWindow(effort.date, window)).sort((a, b) => a.seconds - b.seconds)[0]
+  if (!best) return null
+  const faster = efforts.filter((effort) => effort.date < window.start && effort.seconds <= best.seconds).map((effort) => effort.date).sort().at(-1)
+  return { ...best, fasterBefore: faster ?? null }
+}
+
+const median = (values: number[]) => {
+  const sorted = [...values].sort((a, b) => a - b)
+  const mid = Math.floor(sorted.length / 2)
+  return sorted.length % 2 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2
+}
+
+function easyPaceTrendOf(samples: EasyRunSample[]): CycleCheckpoint['easyPaceTrend'] {
+  if (samples.length < 2 * MIN_EASY_RUNS) return null
+  const sorted = [...samples].sort((a, b) => a.date.localeCompare(b.date)).map((sample) => sample.paceSecPerKm)
+  return { from: Math.round(median(sorted.slice(0, MIN_EASY_RUNS))), to: Math.round(median(sorted.slice(-MIN_EASY_RUNS))) }
 }
 
 function meanRestingHr(days: RecoveryDay[], window: DateWindow): number | null {
@@ -171,7 +189,10 @@ export function buildCycleCheckpoint(inputs: CheckpointInputs, today: string): C
   const past = activities.filter((activity) => day(activity) <= today)
 
   const firstRun = past.reduce<string | null>((first, activity) => (first === null || day(activity) < first ? day(activity) : first), null)
-  const counted = pairOf(countedWeeks(cycle.previous, firstRun), countedWeeks(ratedWindow(cycle.current, cycle.completeWeeks), firstRun))
+  const windows = pairOf(countedWeeks(cycle.previous, firstRun), countedWeeks(ratedWindow(cycle.current, cycle.completeWeeks), firstRun))
+  // A cycle without a run is a break, not a result to compare with.
+  const ranBefore = past.some((activity) => windows.previous !== null && inWindow(activity.date, windows.previous.window))
+  const counted = ranBefore ? windows : pairOf(null, windows.current)
   const previousRates = perWeek(past, counted.previous)
   const currentRates = perWeek(past, counted.current)
 
@@ -220,7 +241,10 @@ export function buildCycleCheckpoint(inputs: CheckpointInputs, today: string): C
     thresholdPace: datedPair(thresholdPaces, cycle),
     lthr: datedPair(lthrs, cycle),
     restingHr: inputs.restingHr.length > 0 ? pairOf(meanRestingHr(inputs.restingHr, cycle.previous), meanRestingHr(inputs.restingHr, read)) : null,
-    ctl: past.length > 0 ? pairOf(ctlOn(cycle.previous.end), ctlOn(cycle.asOf)) : null,
+    ctl: past.length > 0 ? pairOf(ranBefore ? ctlOn(cycle.previous.end) : null, ctlOn(cycle.asOf)) : null,
+    previousRunWeeks: new Set(past.filter((activity) => inWindow(activity.date, cycle.previous)).map((activity) => mondayOf(day(activity)))).size,
+    bestFiveK: bestFiveKIn(past, read),
+    easyPaceTrend: easyPaceTrendOf(currentEasy),
   }
 }
 
@@ -235,13 +259,6 @@ function vo2maxSamples(activities: Activity[]): DatedValue[] {
   return [...byDate].map(([date, value]) => ({ date, value })).sort((left, right) => left.date.localeCompare(right.date))
 }
 
-/** Garmin's threshold detections, with the athlete history's daily copy filling the days between them. */
-function thresholdSamples(): CheckpointInputs['threshold'] {
-  const byDate = new Map<string, CheckpointInputs['threshold'][number]>()
-  for (const entry of getAthleteHistory()) byDate.set(entry.date, { date: entry.date, lthrBpm: entry.lthrBpm, thresholdPaceSecPerKm: entry.thresholdPaceSecPerKm })
-  for (const sample of getThresholdSamples()) byDate.set(sample.date, sample)
-  return [...byDate.values()].sort((left, right) => left.date.localeCompare(right.date))
-}
 
 export function getCycleCheckpoint(today = appTodayIso()): CycleCheckpoint {
   const repository = new JsonCoachingRepository()
@@ -253,7 +270,7 @@ export function getCycleCheckpoint(today = appTodayIso()): CycleCheckpoint {
     plans: [...(current ? [current] : []), ...repository.getArchivedPlans()],
     officialResults: getOfficialRaceResults(),
     vo2max: vo2maxSamples(activities),
-    threshold: thresholdSamples(),
+    threshold: thresholdReadings(),
     restingHr: getRecoveryHistory(),
     hrBounds: hrBoundsOf(athlete),
   }, today)

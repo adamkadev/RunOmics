@@ -2,22 +2,18 @@
 
 import Link from 'next/link'
 import type { CSSProperties } from 'react'
-import type { LoadReading } from '@/application/usecases/GetRecentLoad'
 import { weeklyTargetKm, type WeekTarget } from '@/domain/training/weekTarget'
-import { formatWeekKm } from '@/components/plan/weekPlanDays'
-import { formatRanKm } from '@/lib/formatters'
+import { formatRanKm, formatPlannedKm } from '@/lib/formatters'
 import { useToday } from '@/lib/useToday'
 import { useSkippedDays } from '@/lib/skippedDays'
 import type { SkipReason } from '@/domain/wellness/checkIn'
 import { cardClass } from '@/components/ui/Card'
 import { cn } from '@/lib/utils'
-import { sessionZone, zoneColor } from '@/lib/colors'
-import type { ActivityType } from '@/domain/activity/types'
 import { weekStripDays, type WeekStripDay } from './weekStrip'
 import { t } from '@/i18n'
 
-const TRACK_PX = 120
-const MAX_BAR_PX = 92
+const TRACK_PX = 90
+const MAX_BAR_PX = 66
 const MIN_BAR_PX = 8
 
 interface Bar {
@@ -34,58 +30,28 @@ export function thisWeekBars(target: WeekTarget, today: string, kinds: Record<st
   const px = (km: number) => Math.max(MIN_BAR_PX, Math.round((km / peak) * MAX_BAR_PX))
   return target.days.map((source, i) => {
     const day = strip[i]!
-    if (day.state === 'rest') return { day, height: 3, label: null }
-    if (day.state === 'done') return source.runs > 0 ? { day, height: px(source.ranKm), label: formatWeekKm(source.ranKm) } : { day, height: 3, label: null }
+    // A day without a run draws nothing: a stub would read as a very short run.
+    if (day.state === 'rest') return { day, height: 0, label: null }
+    if (day.state === 'done') return source.runs > 0 ? { day, height: px(source.ranKm), label: formatPlannedKm(source.ranKm) } : { day, height: 0, label: null }
     const km = source.plannedKm ?? 0
     // A missed day keeps its km over the amber bar, so it says what was missed.
-    return { day, height: px(km), label: km > 0 ? formatWeekKm(km) : null }
+    return { day, height: px(km), label: km > 0 ? formatPlannedKm(km) : null }
   })
-}
-
-/** Named as the day strip names them. */
-const TYPE_KIND: Record<ActivityType, keyof typeof t.dashboard.weeklyStreak.kinds> = {
-  Base: 'easy',
-  Tempo: 'tempo',
-  Threshold: 'threshold',
-  VO2Max: 'vo2max',
-  Anaerobic: 'anaerobic',
-  Sprint: 'sprint',
-  Race: 'race',
-}
-
-export interface LegendEntry {
-  color: string
-  label: string
-}
-
-export function weekLegend(target: WeekTarget, bars: Bar[]): LegendEntry[] {
-  const byZone = new Map<number, Set<string>>()
-  target.days.forEach((source, i) => {
-    const state = bars[i]?.day.state
-    if (state !== 'done' && state !== 'planned') return
-    const zone = sessionZone(source)
-    const names = byZone.get(zone) ?? new Set<string>()
-    names.add(t.dashboard.weeklyStreak.kinds[TYPE_KIND[source.type ?? 'Base'] ?? 'easy'])
-    byZone.set(zone, names)
-  })
-  return [...byZone.entries()]
-    .sort(([a], [b]) => a - b)
-    .map(([zone, names]) => ({ color: zoneColor(zone as 1 | 2 | 3 | 4 | 5), label: [...names].join(' / ') }))
 }
 
 function barStyle({ day, height }: Bar): CSSProperties {
   switch (day.state) {
     case 'rest':
-      return { height, background: 'var(--track)', borderRadius: 2 }
+      return { height: 4, background: 'var(--line-2)', borderRadius: 2 }
     case 'done':
-      return { height, background: day.color, borderRadius: 10 }
+      return { height, background: day.color, borderRadius: 8 }
     case 'missed':
-      return { height, border: '1.5px dashed var(--warn)', borderRadius: 10 }
+      return { height, border: '1.5px dashed var(--warn)', borderRadius: 8 }
     default:
       return {
         height,
         border: `1.5px dashed ${day.color}`,
-        borderRadius: 10,
+        borderRadius: 8,
       }
   }
 }
@@ -94,21 +60,20 @@ export function ThisWeekCard({
   target,
   today: serverToday,
   sessionKinds = {},
-  load,
+  summary = 'km',
 }: {
   target: WeekTarget
   today: string
   sessionKinds?: Record<string, string>
-  load: LoadReading | null
+  /** "3 runs · 12.1 km" in place of the km against the week's target. */
+  summary?: 'km' | 'runs'
 }) {
   const s = t.dashboard.thisWeek
   const today = useToday(serverToday)
   const skipped = useSkippedDays()
   const bars = thisWeekBars(target, today, sessionKinds, skipped)
   const targetKm = weeklyTargetKm(target)
-  const left = target.days.filter((day) => day.state === 'planned').reduce((sum, day) => sum + day.plannedSessions, 0)
-  const missed = bars.filter((bar) => bar.day.state === 'missed').length
-  const legend = weekLegend(target, bars)
+  const runs = target.days.reduce((sum, day) => sum + day.runs, 0)
 
   return (
     // The card opens Plan › Week; a missed bar opens its own day, above it.
@@ -116,19 +81,22 @@ export function ThisWeekCard({
       <Link href="/plan?view=week" aria-label={t.plan.openPlanner} className="absolute inset-0 rounded-[24px] active:bg-[var(--fill-4)]" data-testid="this-week-link" />
       <div className="pointer-events-none relative flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
         <h2 className="text-headline text-foreground">{s.title}</h2>
-        <p className="text-[13px] tabular-nums text-text-2">
-          <b className="font-semibold text-foreground">{formatRanKm(target.ranKm)}</b>
-          {targetKm !== null ? ` / ${formatWeekKm(targetKm)} ${t.units.km}` : ` ${t.units.km}`}
-          {load && (
-            <>
-              {' · '}
-              {/* The load stays a number, not a band on km bars. */}
-              <span data-testid="load-reading" data-state={load.state} style={{ color: load.state === 'in' ? undefined : 'var(--warn)' }}>
-                {s.load(load.acute, load.lo, load.hi)}
-              </span>
-            </>
-          )}
-        </p>
+        {summary === 'runs' ? (
+          runs > 0 && (
+            <p className="text-sm tabular-nums" data-testid="week-runs">
+              <b className="font-semibold text-foreground">{s.runs(runs)}</b> <span className="text-muted-foreground">· {formatRanKm(target.ranKm)} {t.units.km}</span>
+            </p>
+          )
+        ) : target.ranKm === 0 && targetKm !== null ? (
+          <p className="text-sm tabular-nums text-text-2" data-testid="week-in-progress">
+            <b className="font-semibold text-foreground">{formatPlannedKm(targetKm)}</b> {t.units.km} · <span className="text-accent-text">{t.plan.month.plannedWord}</span>
+          </p>
+        ) : (
+          <p className="text-sm tabular-nums text-muted-foreground">
+            <b className="font-semibold text-foreground">{formatRanKm(target.ranKm)}</b>
+            {targetKm !== null ? ` / ${formatPlannedKm(targetKm)} ${t.units.km}` : ` ${t.units.km}`}
+          </p>
+        )}
       </div>
 
       <ul className="pointer-events-none relative grid grid-cols-7 items-end gap-2" style={{ height: TRACK_PX }} data-testid="week-bars">
@@ -139,7 +107,7 @@ export function ThisWeekCard({
               {bar.label && (
                 <span
                   aria-hidden
-                  className={cn('text-center text-[13px] font-semibold tabular-nums', isMissed ? 'text-[var(--warn)]' : bar.day.isToday ? 'text-foreground' : 'text-text-2')}
+                  className={cn('text-center text-xs font-semibold tabular-nums', isMissed ? 'text-[var(--warn)]' : bar.day.state === 'planned' ? 'text-muted-foreground' : 'text-foreground')}
                 >
                   {bar.label}
                 </span>
@@ -178,6 +146,7 @@ export function ThisWeekCard({
               // Today: 20 pt, its ring 28 across.
               'box-border flex size-7 items-center justify-center rounded-full',
               day.isToday && 'size-5 state-today my-1 font-semibold text-accent-text',
+              day.idle && 'opacity-40',
             )}
           >
             {day.letter}
@@ -185,28 +154,6 @@ export function ThisWeekCard({
         ))}
       </div>
 
-      {/* Each entry on one line; with a miss in the week the count drops to its own line, right-aligned. */}
-      <div className="pointer-events-none relative flex flex-wrap items-center gap-x-3.5 gap-y-1.5 whitespace-nowrap border-t-[0.5px] border-[var(--row-separator)] pt-3 text-[13px] text-muted-foreground">
-        {legend.map((entry) => (
-          <span key={entry.color} className="flex items-center gap-[5px]" data-testid="legend-type">
-            <span aria-hidden className="size-[9px] rounded-[2px]" style={{ background: entry.color }} />
-            {entry.label}
-          </span>
-        ))}
-        {missed > 0 && (
-          <span className="flex items-center gap-[5px]" data-testid="legend-missed">
-            <span aria-hidden className="box-border size-[9px] rounded-[2px] border border-dashed border-[var(--warn)]" />
-            {s.missed}
-          </span>
-        )}
-        {(left > 0 || missed > 0) && (
-          <span className="ml-auto whitespace-nowrap text-text-2" data-testid="week-footer-count">
-            {left > 0 && s.runsLeft(left)}
-            {left > 0 && missed > 0 && ' · '}
-            {missed > 0 && <span className="text-[var(--warn)]">{s.missedCount(missed)}</span>}
-          </span>
-        )}
-      </div>
     </section>
   )
 }

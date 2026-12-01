@@ -12,10 +12,10 @@ describe('Background glow', () => {
     document.documentElement.removeAttribute('data-glow')
   })
 
-  it('is on by default, with no attribute on <html>', () => {
+  it('is on by default, with no hint and no attribute on <html>', () => {
     render(<><GlowRow /><Aura /></>)
     expect(screen.getByRole('switch', { name: t.settings.appearance.glowLabel })).toHaveAttribute('aria-checked', 'true')
-    expect(screen.getByTestId('glow-hint').textContent).toBe(t.settings.appearance.glowHint)
+    expect(screen.queryByTestId('glow-hint')).toBeNull()
     expect(document.documentElement.hasAttribute('data-glow')).toBe(false)
     expect(document.querySelector('.aura')).not.toBeNull()
   })

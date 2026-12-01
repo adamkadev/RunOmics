@@ -16,6 +16,18 @@ import { cn } from '@/lib/utils'
 
 const TITLE = 'text-[15px] font-semibold text-foreground'
 
+function GoalStat({ value, of, caption, color, testId }: { value: string; of?: string; caption: string; color?: string; testId: string }) {
+  return (
+    <p className="flex min-w-0 flex-col">
+      <span className="tabular-nums">
+        <b className="text-[26px] font-bold leading-tight" style={{ color: color ?? 'var(--foreground)' }} data-testid={testId}>{value}</b>
+        {of && <span className="text-muted-foreground">{of}</span>}
+      </span>
+      <span className="whitespace-nowrap text-xs text-muted-foreground">{caption}</span>
+    </p>
+  )
+}
+
 interface Props {
   yearData: YearData
   today: string
@@ -27,64 +39,57 @@ export function YearView({ yearData, today, block = null }: Props) {
   const p = t.goals.projection
 
   const annualDistanceKm = goals?.annualDistanceKm ?? 0
-  const annualProgress = annualDistanceKm > 0
-    ? Math.min((totalDistanceKm / annualDistanceKm) * 100, 100)
-    : 0
-  const projectedPercent = projection && annualDistanceKm > 0
-    ? Math.min((projection.projectedYearKm / annualDistanceKm) * 100, 100)
-    : null
+  const pctOf = (km: number) => (annualDistanceKm > 0 ? Math.min((km / annualDistanceKm) * 100, 100) : 0)
+  const annualProgress = pctOf(totalDistanceKm)
+  const projectedPercent = projection && annualDistanceKm > 0 ? pctOf(projection.projectedYearKm) : null
   // deltaKm arrives absolute and `status` can be on track above the goal, so the sign comes from the projection.
   const signedDeltaKm = projection ? projection.projectedYearKm - annualDistanceKm : 0
-  const projectionColor = signedDeltaKm < 0 ? 'var(--warn)' : 'var(--pos)'
-  const verdict = signedDeltaKm < 0
-    ? p.shortAtPace(formatKm(Math.abs(signedDeltaKm)))
-    : signedDeltaKm > 0
-      ? p.overAtPace(formatKm(signedDeltaKm))
-      : p.onPace
+  // A projection is not a result: ink, unless it falls short of the goal.
+  const projectionColor = signedDeltaKm < 0 ? 'var(--warn)' : 'var(--foreground)'
   const reachedByKm = annualDistanceKm > 0 && totalDistanceKm >= annualDistanceKm ? Math.round(totalDistanceKm - annualDistanceKm) : null
   const hasRaceDistanceCards = (goals?.targets.length ?? 0) > 0 || upcomingRaces.length > 0
   // A year not yet started has nothing to show against its goal.
   const notStarted = yearData.year > Number(today.slice(0, 4)) && totalDistanceKm === 0
   const leftKm = annualDistanceKm > 0 && reachedByKm === null ? Math.round(annualDistanceKm - totalDistanceKm) : null
   const yearOver = yearData.year < Number(today.slice(0, 4))
-  const leftLine = leftKm === null ? null : yearOver ? p.finalShort(formatKm(leftKm)) : p.toGo(formatKm(leftKm))
 
   return (
-    <div className="flex flex-col gap-3.5">
+    <div className="flex flex-col gap-3">
       {goals && !notStarted && (
-        <section className={cardClass({ className: 'flex flex-col gap-3' })} data-testid="goal-card">
+        <section className={cardClass({ className: 'flex flex-col gap-2.5' })} data-testid="goal-card">
           <h2 className={cn(EYEBROW_CLASS, 'text-muted-foreground')}>{t.goals.distanceGoal}</h2>
-          <p className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-            <span className="text-[38px] font-bold leading-none tracking-[-0.03em] text-foreground">
+          <p className="flex flex-wrap items-baseline gap-x-1.5 gap-y-1">
+            <span className="text-[40px] font-bold leading-none tracking-[-0.02em] tabular-nums text-foreground">
               {/* No count-up: a frame mid-way would read 1,040 of a 1,116 year beside "+116 km". */}
               {formatKm(totalDistanceKm)}
             </span>
-            <span className="text-[15px] text-[var(--text-2)]">{t.goals.ofKm(formatKm(annualDistanceKm))}</span>
+            <span className="text-[17px] font-medium text-[var(--text-2)]">{t.goals.ofKm(formatKm(annualDistanceKm))}</span>
             {reachedByKm !== null && <OutcomePill tone="pos" className="self-center">{t.goals.reached(formatKm(reachedByKm))}</OutcomePill>}
           </p>
-          <div className="relative h-2 rounded-full bg-[var(--surface-2)]">
-            <div className="h-full rounded-full bg-accent" data-testid="goal-fill" style={{ width: `${annualProgress}%` }} />
-            {projectedPercent !== null && projection && (
+          <div
+            className="relative h-2 rounded-[4px] bg-[var(--line-2)]"
+            role="img"
+            aria-label={projection ? p.projected(formatKm(projection.projectedYearKm)) : t.goals.ofKm(formatKm(annualDistanceKm))}
+          >
+            <span className="absolute inset-y-0 left-0 rounded-[4px] bg-[var(--data-done)]" data-testid="goal-fill" style={{ width: `${annualProgress}%` }} />
+            {projectedPercent !== null && projectedPercent > annualProgress && (
               <span
-                role="img"
-                aria-label={p.projected(formatKm(projection.projectedYearKm))}
                 data-testid="goal-projection"
-                className="absolute -bottom-[5px] -top-[5px] w-0.5 -translate-x-1/2 rounded-full"
-                style={{ left: `${projectedPercent}%`, background: projectionColor }}
+                className="absolute inset-y-0 box-border rounded-r-[4px] border-[1.5px] border-dashed border-[var(--data-done)]"
+                style={{ left: `${annualProgress}%`, width: `${projectedPercent - annualProgress}%` }}
               />
             )}
           </div>
-          {(leftLine || projection) && (
-            <div className="flex justify-between gap-3 text-xs text-muted-foreground">
-              <span data-testid="goal-left">{leftLine}</span>
-              {projection && <span style={{ color: projectionColor }}>{p.projectedMark(formatKm(projection.projectedYearKm))}</span>}
+          {(leftKm !== null || projection) && (
+            <div className="grid grid-cols-3 gap-2 border-t border-border pt-2.5" data-testid="goal-stats">
+              {leftKm !== null && <GoalStat value={formatKm(leftKm)} caption={yearOver ? p.short : p.toGo} testId="goal-left" />}
+              {projection && (
+                <GoalStat value={formatKm(projection.projectedYearKm)} caption={p.projectedCaption} color={projectionColor} testId="projection-verdict" />
+              )}
+              {projection && (
+                <GoalStat value={formatKm(projection.weeklyRate)} of={`/${formatKm(projection.weeklyNeeded)}`} caption={p.weekly} testId="goal-weekly" />
+              )}
             </div>
-          )}
-          {projection && (
-            <p className="border-t border-border pt-2.5 text-[13px] leading-normal text-[var(--text-2)] text-pretty" data-testid="projection-line">
-              <b className="font-semibold" style={{ color: projectionColor }} data-testid="projection-verdict">{verdict}</b>{' '}
-              {(signedDeltaKm < 0 ? p.closes : p.needs)(formatKm(projection.weeklyNeeded), formatKm(projection.weeklyRate))}
-            </p>
           )}
         </section>
       )}

@@ -2,18 +2,23 @@ import type { FeatureCollection, Point } from 'geojson'
 import type { GeoJSONSource, Map as MapLibreMap } from 'maplibre-gl'
 import { distanceKm } from '@/lib/math'
 import { firstSymbolLayerId } from '@/lib/maplibre'
-import { JOIN_PX as JOIN_DISTANCE_PX, markerExtent, routeEnds, routeMarkerImage } from '@/lib/routeMarkers'
+import { JOIN_PX as JOIN_DISTANCE_PX, MARKER_CLEARANCE, MARKER_SCALE, MARKER_SPECS, markerExtent, routeEnds, routeMarkerImage } from '@/lib/routeMarkers'
 import { MAP_PADDING } from './routeFrame'
+import { routeFencePoints } from './shareCardMap'
 
 export const ROUTE_SOURCE = 'route'
 export const ROUTE_LINE_LAYER = 'route-line'
 export const ROUTE_HALO_LAYER = 'route-halo'
 export const RUN_START_SOURCE = 'run-start-dot'
 export const RUN_START_LAYER = 'run-start-dot'
+export const RUN_START_OUTLINE_LAYER = 'run-start-outline'
+export const RUN_START_FENCE_LAYER = 'run-start-fence'
+export const RUN_FINISH_FENCE_LAYER = 'run-finish-fence'
+const START_FENCE_ICON = 'run-start-fence'
+const FINISH_FENCE_ICON = 'run-finish-fence'
 export const RUN_FINISH_SOURCE = 'run-finish-mark'
 export const RUN_FINISH_LAYER = 'run-finish-mark'
 export const FINISH_MARK_ICON = 'run-finish-mark'
-export const LOOP_MARK_ICON = 'run-loop-mark'
 export const RUN_CURSOR_SOURCE = 'run-cursor'
 export const RUN_CURSOR_LAYER = 'run-cursor'
 export const RUN_MARKERS_SOURCE = 'run-start-finish'
@@ -34,8 +39,11 @@ const EMPTY: FeatureCollection = { type: 'FeatureCollection', features: [] }
 export interface RunLayersState {
   /** The accent, as a literal colour: MapLibre paints values, not CSS variables. */
   accent: string
-  /** The page ground, so the line and its dots lift off the tiles. */
+  /** The page ground, so the line lifts off the tiles. */
   ring: string
+  /** The start's ring and outline, as on the share card: white, outlined only on dark. */
+  startRing: string
+  startOutline: string | null
   route: LngLat[]
   start: LngLat
   /** Null until the draw-in reaches the end. */
@@ -68,15 +76,17 @@ function setOrAddSource(map: MapLibreMap, id: string, data: FeatureCollection): 
 }
 
 const ICON_PIXEL_RATIO = 2
+const START_RING = MARKER_SPECS.start.ring * MARKER_SCALE
+const START_RADIUS = (MARKER_SPECS.start.diameter / 2) * MARKER_SCALE - START_RING
+const START_OUTLINE = MARKER_SCALE
 
 function endsData(start: LngLat, finish: LngLat | null, joined: boolean) {
   const ends = routeEnds(start, finish, joined)
   const startAt = ends.find((end) => end.kind === 'start')?.at ?? null
-  const mark = ends.find((end) => end.kind !== 'start')
-  const icon = mark?.kind === 'loop' ? LOOP_MARK_ICON : FINISH_MARK_ICON
+  const mark = ends.find((end) => end.kind === 'finish')
   const marks: FeatureCollection<Point> = {
     type: 'FeatureCollection',
-    features: mark ? [{ type: 'Feature', properties: { icon }, geometry: { type: 'Point', coordinates: mark.at } }] : [],
+    features: mark ? [{ type: 'Feature', properties: { icon: FINISH_MARK_ICON }, geometry: { type: 'Point', coordinates: mark.at } }] : [],
   }
   return { start: pointData(startAt), marks }
 }
@@ -115,10 +125,7 @@ export function addRunLayers(map: MapLibreMap, state: RunLayersState): void {
     }, underLabels)
   }
   if (!map.hasImage(FINISH_MARK_ICON)) {
-    map.addImage(FINISH_MARK_ICON, routeMarkerImage('finish', state.accent, ICON_PIXEL_RATIO), { pixelRatio: ICON_PIXEL_RATIO })
-  }
-  if (!map.hasImage(LOOP_MARK_ICON)) {
-    map.addImage(LOOP_MARK_ICON, routeMarkerImage('loop', state.accent, ICON_PIXEL_RATIO), { pixelRatio: ICON_PIXEL_RATIO })
+    map.addImage(FINISH_MARK_ICON, routeMarkerImage('finish', state.accent, ICON_PIXEL_RATIO), { pixelRatio: ICON_PIXEL_RATIO / MARKER_SCALE })
   }
   const ends = endsData(state.start, state.finish, state.joined)
   if (setOrAddSource(map, RUN_FINISH_SOURCE, ends.marks) || !map.getLayer(RUN_FINISH_LAYER)) {
@@ -131,12 +138,19 @@ export function addRunLayers(map: MapLibreMap, state: RunLayersState): void {
   }
   if (setOrAddSource(map, RUN_START_SOURCE, ends.start) || !map.getLayer(RUN_START_LAYER)) {
     map.addLayer({
+      id: RUN_START_OUTLINE_LAYER,
+      type: 'circle',
+      source: RUN_START_SOURCE,
+      paint: { 'circle-radius': START_RADIUS + START_RING + START_OUTLINE, 'circle-color': state.startOutline ?? 'rgba(0, 0, 0, 0)' },
+    })
+    map.addLayer({
       id: RUN_START_LAYER,
       type: 'circle',
       source: RUN_START_SOURCE,
-      paint: { 'circle-radius': 7, 'circle-color': state.accent, 'circle-stroke-color': state.ring, 'circle-stroke-width': 2.5 },
+      paint: { 'circle-radius': START_RADIUS, 'circle-color': state.accent, 'circle-stroke-color': state.startRing, 'circle-stroke-width': START_RING },
     })
   }
+  addMarkerFences(map, state)
   if (setOrAddSource(map, RUN_CURSOR_SOURCE, pointData(state.cursor)) || !map.getLayer(RUN_CURSOR_LAYER)) {
     map.addLayer({
       id: RUN_CURSOR_LAYER,
@@ -147,21 +161,40 @@ export function addRunLayers(map: MapLibreMap, state: RunLayersState): void {
   }
 }
 
-/** The loop marker's ring is in the accent, so its image is redrawn too. */
+/** The drawn radius, outline included, in CSS px. */
+export function startDotRadius(outline: string | null): number {
+  return START_RADIUS + START_RING + (outline ? START_OUTLINE : 0)
+}
+
+/** A circle layer and an overlap-allowed icon join no label collision: clear icons above the labels keep names off the dots. */
+function addMarkerFences(map: MapLibreMap, state: RunLayersState): void {
+  const fences = [
+    [START_FENCE_ICON, RUN_START_FENCE_LAYER, RUN_START_SOURCE, startDotRadius(state.startOutline)],
+    [FINISH_FENCE_ICON, RUN_FINISH_FENCE_LAYER, RUN_FINISH_SOURCE, (markerExtent('finish') / 2) * MARKER_SCALE],
+  ] as const
+  for (const [icon, layer, source, radius] of fences) {
+    const image = clearMarkerImage(radius + MARKER_CLEARANCE)
+    if (map.hasImage(icon)) map.updateImage(icon, image)
+    else map.addImage(icon, image, { pixelRatio: ICON_PIXEL_RATIO })
+    if (map.getLayer(layer)) continue
+    map.addLayer({
+      id: layer,
+      type: 'symbol',
+      source,
+      layout: { 'icon-image': icon, 'icon-allow-overlap': true, 'icon-ignore-placement': false },
+    })
+  }
+}
+
 export function setRunAccent(map: MapLibreMap, accent: string): void {
   if (map.getLayer(ROUTE_LINE_LAYER)) map.setPaintProperty(ROUTE_LINE_LAYER, 'line-color', accent)
   for (const id of [RUN_START_LAYER, RUN_CURSOR_LAYER]) if (map.getLayer(id)) map.setPaintProperty(id, 'circle-color', accent)
-  if (map.hasImage(LOOP_MARK_ICON)) map.updateImage(LOOP_MARK_ICON, routeMarkerImage('loop', accent, ICON_PIXEL_RATIO))
 }
 
 export function runEndsJoined(map: Pick<MapLibreMap, 'project'>, start: LngLat, finish: LngLat): boolean {
   const a = map.project(start)
   const b = map.project(finish)
   return Math.hypot(b.x - a.x, b.y - a.y) < JOIN_DISTANCE_PX
-}
-
-export function setRunRoute(map: MapLibreMap, route: LngLat[]): void {
-  ;(map.getSource(ROUTE_SOURCE) as GeoJSONSource | undefined)?.setData(routeData(route))
 }
 
 export function setRunEnds(map: MapLibreMap, start: LngLat, finish: LngLat | null, joined: boolean): void {
@@ -275,8 +308,63 @@ export function addEdgeFence(map: MapLibreMap): () => void {
   }
 }
 
-/** Collision without paint, for maps whose markers are drawn elsewhere. */
-export function clearMarkerImage(diameter = markerExtent('loop')): Image {
-  const size = (diameter + 2) * 2
+export const LABEL_FENCE_SOURCE = 'run-label-fence'
+export const LABEL_FENCE_LAYER = 'run-label-fence'
+const LABEL_FENCE_ICON = 'run-label-fence'
+/** As wide as the line and its halo: wider, it reaches the point of a district the run went through and drops its name. */
+const LABEL_FENCE_PX = 6
+
+/** In the canvas's px: left, top, right, bottom. */
+export type ScreenRect = readonly [number, number, number, number]
+
+export function rectPoints([left, top, right, bottom]: ScreenRect, step = LABEL_FENCE_PX): [number, number][] {
+  const points: [number, number][] = []
+  for (let x = left; x <= right; x += step) for (let y = top; y <= bottom; y += step) points.push([x, y])
+  return points
+}
+
+/**
+ * The route goes under the labels and the page's buttons over the canvas: clear icons along one and over the
+ * other drop a style name that would sit on the line or under a button. Below the run's own names, which may.
+ */
+export function addLabelFence(map: MapLibreMap, route: readonly LngLat[], obstacles: () => readonly ScreenRect[]): () => void {
+  const size = LABEL_FENCE_PX
+  if (!map.hasImage(LABEL_FENCE_ICON)) map.addImage(LABEL_FENCE_ICON, { width: size, height: size, data: new Uint8Array(size * size * 4) })
+  if (!map.getSource(LABEL_FENCE_SOURCE)) map.addSource(LABEL_FENCE_SOURCE, { type: 'geojson', data: EMPTY })
+  if (!map.getLayer(LABEL_FENCE_LAYER)) {
+    map.addLayer({
+      id: LABEL_FENCE_LAYER,
+      type: 'symbol',
+      source: LABEL_FENCE_SOURCE,
+      layout: { 'icon-image': LABEL_FENCE_ICON, 'icon-allow-overlap': true, 'icon-ignore-placement': false },
+    }, map.getLayer(RUN_FINISH_LAYER) ? RUN_FINISH_LAYER : undefined)
+  }
+
+  function update() {
+    const screen: [number, number][] = []
+    for (const c of route) {
+      const { x, y } = map.project(c)
+      const last = screen[screen.length - 1]
+      if (!last || Math.hypot(x - last[0], y - last[1]) >= size) screen.push([x, y])
+    }
+    const features = [...routeFencePoints(screen, size), ...obstacles().flatMap((rect) => rectPoints(rect))].map(([x, y]) => {
+      const { lng, lat } = map.unproject([x, y])
+      return { type: 'Feature' as const, properties: {}, geometry: { type: 'Point' as const, coordinates: [lng, lat] } }
+    })
+    ;(map.getSource(LABEL_FENCE_SOURCE) as GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features })
+  }
+
+  update()
+  map.on('moveend', update)
+  map.on('resize', update)
+  return () => {
+    map.off('moveend', update)
+    map.off('resize', update)
+  }
+}
+
+/** Collision without paint, for maps whose markers are drawn elsewhere: `radius` in CSS px, at the icons' pixel ratio 2. */
+export function clearMarkerImage(radius: number): Image {
+  const size = Math.ceil(radius * 2 * 2)
   return { width: size, height: size, data: new Uint8Array(size * size * 4) }
 }

@@ -4,7 +4,7 @@ import type { HeatImpactData, HeatBandId } from '@/application/usecases/GetHeatI
 import type { TrainingStatusType } from '@/domain/training/status'
 import { formBand, type FormBand } from '@/domain/training/formBand'
 import { RACE_DISTANCES, type RaceDistanceKey } from '@/domain/race/distances'
-import { addDays, isoDate, startOfWeek } from '@/lib/calendarDate'
+import { addDays, isoDate, periodStart, startOfWeek } from '@/lib/calendarDate'
 import { median } from '@/lib/math'
 import { deltaTone, type DeltaTone } from '@/lib/deltaTone'
 import { intensityMix, type IntensityMix } from '@/domain/training/intensityMix'
@@ -44,21 +44,18 @@ function day(iso: string): Date {
   return new Date(`${iso}T00:00:00`)
 }
 
-const PERIOD_DAYS: Record<Period, number> = { '4w': 28, '12w': 84, '1y': 365 }
 
-/**
- * Not Monday-aligned: Monday weeks read "13 of the last 27 days" on a Saturday. The week-based charts (Volume,
- * Intensity) keep their Monday weeks.
- */
+/** The same Monday-aligned start as the week tabs, so every tab names one date range for a period. */
 export function dayWindow(today: string, period: LoadPeriod, offset = 0): DayWindow {
-  const days = PERIOD_DAYS[period]
-  const end = isoDate(addDays(day(today), -offset * days))
-  return { start: isoDate(addDays(day(end), -(days - 1))), end, days, live: offset === 0 }
+  const weeks = weekWindow(today, period, offset)
+  const end = weeks.live ? today : weeks.end
+  const days = Math.round((day(end).getTime() - day(weeks.start).getTime()) / 86_400_000) + 1
+  return { start: weeks.start, end, days, live: weeks.live }
 }
 
 export function weekWindow(today: string, period: WeekPeriod, offset = 0): WeekWindow {
   const n = PERIOD_WEEKS[period]
-  const last = addDays(startOfWeek(day(today)), -offset * n * 7)
+  const last = addDays(day(periodStart(today, 1)), -offset * n * 7)
   const weeks = Array.from({ length: n }, (_, i) => isoDate(addDays(last, -(n - 1 - i) * 7)))
   return { weeks, start: weeks[0]!, end: isoDate(addDays(last, 6)), live: offset === 0 }
 }
@@ -156,6 +153,8 @@ export function formView(load: LoadDay[], window: DayWindow): FormView | null {
 
 export interface StatusView {
   current: TrainingStatusType
+  /** The day of that latest status: today's arrives with the watch's next sync. */
+  currentDate: string
   count: number
   days: number
   /** One cell a day on 4 weeks, one a week (its most common status) beyond. */
@@ -163,18 +162,29 @@ export interface StatusView {
   totals: { status: TrainingStatusType; days: number }[]
 }
 
+/** The daily strip's span: a live window ending mid-week would otherwise draw 26 bars under a "last 28 days" caption. */
+const STATUS_DAYS = 28
+
 export function statusView(days: StatusDay[], window: DayWindow): StatusView | null {
-  const inWindow = days.filter((d) => d.date >= window.start && d.date <= window.end)
-  const current = [...inWindow].reverse().find((d) => d.status !== null)?.status ?? null
-  if (!current) return null
+  const daily = window.days <= STATUS_DAYS
+  const byDate = new Map(days.map((d) => [d.date, d.status]))
+  const inWindow = daily
+    ? Array.from({ length: STATUS_DAYS }, (_, i) => {
+        const date = isoDate(addDays(day(window.end), i - STATUS_DAYS + 1))
+        return { date, status: byDate.get(date) ?? null }
+      })
+    : days.filter((d) => d.date >= window.start && d.date <= window.end)
+  const latest = [...inWindow].reverse().find((d) => d.status !== null)
+  const current = latest?.status ?? null
+  if (!latest || !current) return null
 
   const tally = new Map<TrainingStatusType, number>()
   for (const d of inWindow) if (d.status) tally.set(d.status, (tally.get(d.status) ?? 0) + 1)
   const totals = [...tally.entries()].map(([status, n]) => ({ status, days: n })).sort((a, b) => b.days - a.days)
 
   let cells: StatusView['cells']
-  if (window.days <= 28) {
-    cells = inWindow.map((d) => ({ status: d.status, date: d.date }))
+  if (daily) {
+    cells = inWindow
   } else {
     const byWeek = new Map<string, StatusDay[]>()
     for (const d of inWindow) {
@@ -189,7 +199,7 @@ export function statusView(days: StatusDay[], window: DayWindow): StatusView | n
     })
   }
 
-  return { current, count: tally.get(current) ?? 0, days: window.days, cells, totals }
+  return { current, currentDate: latest.date, count: tally.get(current) ?? 0, days: daily ? STATUS_DAYS : window.days, cells, totals }
 }
 
 export type RiskState = 'ok' | 'out' | 'alert'
@@ -309,8 +319,8 @@ export function predictionTone(row: PredictionRow): DeltaTone {
 }
 
 export type PredictionTrend =
-  /** `count` of the `of` predictions moved, all the same way; the rest held. */
-  | { kind: 'slipped' | 'improved'; lo: number; hi: number; count: number; of: number }
+  /** `count` of the `of` predictions moved, all the same way, `top` the most by `by` seconds; the rest held. */
+  | { kind: 'slipped' | 'improved'; top: RaceDistanceKey; by: number; count: number; of: number }
   | { kind: 'held'; count: number }
   | { kind: 'mixed'; faster: number; count: number }
 
@@ -323,9 +333,8 @@ export function predictionTrend(rows: PredictionRow[]): PredictionTrend | null {
   if (!slower.length && !faster.length) return { kind: 'held', count }
   if (slower.length && faster.length) return { kind: 'mixed', faster: faster.length, count }
   const changed = slower.length ? slower : faster
-  const abs = changed.map((r) => Math.abs(r.delta!))
-  // Seconds, as each row prints its change.
-  return { kind: slower.length ? 'slipped' : 'improved', lo: Math.round(Math.min(...abs)), hi: Math.round(Math.max(...abs)), count: changed.length, of: count }
+  const top = changed.reduce((best, r) => (Math.abs(r.delta!) > Math.abs(best.delta!) ? r : best))
+  return { kind: slower.length ? 'slipped' : 'improved', top: top.distance, by: Math.round(Math.abs(top.delta!)), count: changed.length, of: count }
 }
 
 export interface EfficiencyView {
@@ -345,12 +354,16 @@ const EFFICIENCY_TREND: Record<DeltaTone, EfficiencyView['trend']> = { good: 'ri
 export function efficiencyView(allWeeks: WeeklyTrendPoint[], windowWeeks: WeeklyTrendPoint[], end: string): EfficiencyView | null {
   const upTo = allWeeks.filter((w) => w.date <= end)
   const adjustedOf = (w: WeeklyTrendPoint) => w.efAdjusted ?? w.ef
-  const block = (from: number, to: number) => mean(known(upTo.slice(Math.max(0, upTo.length - to), upTo.length - from).map(adjustedOf)))
+  // Calendar weeks back from the last Monday, not entries: weeks without a run are missing, and across a break
+  // "four weeks ago" counted back to before it.
+  const lastMonday = isoDate(startOfWeek(day(end)))
+  const weeksBack = (w: WeeklyTrendPoint) => Math.round((day(lastMonday).getTime() - day(w.date).getTime()) / (7 * 86_400_000))
+  const block = (from: number, to: number) => mean(known(upTo.filter((w) => weeksBack(w) >= from && weeksBack(w) < to).map(adjustedOf)))
   const now = block(0, 4)
   if (now === null) return null
   const prev4 = block(4, 8)
   const prev12 = block(12, 16)
-  const recent = upTo.slice(-4)
+  const recent = upTo.filter((w) => weeksBack(w) < 4)
   const heat = mean(known(recent.map((w) => (w.efAdjusted !== null && w.ef !== null ? w.efAdjusted - w.ef : null))))
   const delta4w = prev4 === null ? null : round2(now - prev4)
   return {
@@ -460,6 +473,16 @@ export interface WeekRow {
   point: WeeklyTrendPoint | null
 }
 
+const MIN_RUN_WEEKS = 4
+
+/** Twelve weeks over three weeks of running draw a mostly empty chart, so a short history opens on four. */
+export function openingPeriod(period: Period, weeks: Pick<WeeklyTrendPoint, 'date' | 'distanceKm'>[], today: string): Period {
+  if (period !== '12w') return period
+  const window = weekWindow(today, period)
+  const ran = weeks.filter((w) => w.date >= window.start && w.date <= window.end && w.distanceKm > 0).length
+  return ran < MIN_RUN_WEEKS ? '4w' : period
+}
+
 export function weekRows(weeks: WeeklyTrendPoint[], plan: PlanWeekInput[], window: WeekWindow, today: string): WeekRow[] {
   const byWeek = new Map(weeks.map((w) => [w.date, w]))
   const planByWeek = new Map(plan.map((p) => [p.week, p]))
@@ -535,12 +558,17 @@ export function missedClusters(missed: readonly string[], rows: WeekRow[]): Miss
 /** A long run above this share of its week's distance loads one day heavily. */
 export const LONG_RUN_SHARE = 0.35
 
+/** Below this many runs one run is most of any week, so the share rule says nothing. */
+export const LONG_RUN_MIN_RUNS = 4
+
 export interface LongRunView {
   km: number
   date: string | null
   share: number | null
-  bars: { km: number; over: boolean; current: boolean }[]
+  /** Judged: a finished week with the runs for the share rule to mean anything; only those can be over. */
+  bars: { km: number; over: boolean; current: boolean; judged: boolean }[]
   over: number
+  judged: number
   yMax: number
 }
 
@@ -550,7 +578,8 @@ export function longRunView(rows: WeekRow[]): LongRunView | null {
   const bars = rows.map((r) => {
     const km = r.point?.longestKm ?? 0
     // Never the week under way: its first runs are all of its distance so far.
-    return { km, over: !r.current && r.km > 0 && km / r.km > LONG_RUN_SHARE, current: r.current }
+    const judged = !r.current && r.km > 0 && (r.point?.runs ?? LONG_RUN_MIN_RUNS) >= LONG_RUN_MIN_RUNS
+    return { km, over: judged && km / r.km > LONG_RUN_SHARE, current: r.current, judged }
   })
   return {
     km: last.point?.longestKm ?? 0,
@@ -558,6 +587,7 @@ export function longRunView(rows: WeekRow[]): LongRunView | null {
     share: last.km > 0 && last.point ? Math.round((last.point.longestKm / last.km) * 100) : null,
     bars,
     over: bars.filter((b) => b.over).length,
+    judged: bars.filter((b) => b.judged).length,
     yMax: Math.max(...bars.map((b) => b.km), 1),
   }
 }
@@ -617,11 +647,8 @@ export function zonesView(rows: WeekRow[]): ZonesView | null {
   }
 }
 
-/**
- * Whether the plan was kept, not the session's type. Sessions past what the plan asked for are drawn as run, because
- * they were; the headline is where "extra" is said.
- */
-export type QualityDot = 'done' | 'planned' | 'missed'
+/** Whether the plan was kept, not the session's type; with no plan in the window every session run is plain done. */
+export type QualityDot = 'done' | 'extra' | 'planned' | 'missed'
 
 export interface QualityView {
   weeks: QualityDot[][]
@@ -646,6 +673,7 @@ export interface QualityView {
 
 export function qualityView(rows: WeekRow[], plan: PlanWeekInput[]): QualityView | null {
   const planByWeek = new Map(plan.map((p) => [p.week, p.planQuality]))
+  const anyPlan = rows.some((r) => planByWeek.get(r.week) != null)
   let done = 0
   let onPlan = 0
   let missedTotal = 0
@@ -664,8 +692,10 @@ export function qualityView(rows: WeekRow[], plan: PlanWeekInput[]): QualityView
     const missed = r.current ? 0 : outstanding
     const stillToCome = r.current ? outstanding : 0
     missedTotal += missed
+    const extra = !anyPlan ? 0 : asked === null ? sessions : Math.max(0, sessions - asked)
     return [
-      ...Array<QualityDot>(sessions).fill('done'),
+      ...Array<QualityDot>(sessions - extra).fill('done'),
+      ...Array<QualityDot>(extra).fill('extra'),
       ...Array<QualityDot>(stillToCome).fill('planned'),
       ...Array<QualityDot>(missed).fill('missed'),
     ]
@@ -673,6 +703,7 @@ export function qualityView(rows: WeekRow[], plan: PlanWeekInput[]): QualityView
 
   const finished = rows.filter((r) => !r.current)
   if (!finished.length && weeks.every((w) => w.length === 0)) return null
+  if (done === 0 && !plannedTotal) return null
   const planned = known(rows.map((r) => planByWeek.get(r.week)))
   return {
     weeks,

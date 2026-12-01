@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ActivitySummary, ActivityType } from '@/domain/activity/types'
 import { t } from '@/i18n'
-import { ActivityListClient, activitiesView } from '../ActivityListClient'
+import { ActivityListClient, activitiesView, listBlocks } from '../ActivityListClient'
 import { encodeRouteThumb } from '@/domain/activity/routeThumb'
 import { formatDate, formatDateRange, formatWeekday } from '@/lib/formatters'
 import { notePopNavigation, popNavigationHandled } from '@/lib/popNavigation'
@@ -13,8 +13,15 @@ vi.mock('next/navigation', async (actual) => ({ ...(await actual<typeof import('
 // The map is loaded with next/dynamic; here it is a stand-in that says what it was handed.
 vi.mock('next/dynamic', () => ({
   default: () =>
-    function MapStandIn({ version }: { version: string }) {
-      return <div data-testid="global-map">{version}</div>
+    function MapStandIn({ version, onBack }: { version: string; onBack: () => void }) {
+      return (
+        <div data-testid="global-map">
+          {version}
+          <button type="button" onClick={onBack}>
+            {t.activities.view.list}
+          </button>
+        </div>
+      )
     },
 }))
 
@@ -40,10 +47,11 @@ function run(id: string, date: string, distanceKm: number): ActivitySummary {
   }
 }
 
-function renderList(items: ActivitySummary[]) {
+function renderList(items: ActivitySummary[], sessionTypes?: Record<string, ActivityType>) {
   return render(
     <ActivityListClient
       initialItems={items}
+      sessionTypes={sessionTypes}
       totalCount={items.length}
       today="2026-09-24"
       map={MAP}
@@ -93,7 +101,7 @@ describe('the current week on /activities', () => {
     const heading = within(week).getByRole('heading')
     expect(heading.textContent).toBe(t.activities.thisWeek)
     expect(heading.className).not.toContain('truncate')
-    expect(heading.parentElement!.className).toContain('flex-wrap')
+    expect(heading.className).toContain('text-headline')
     expect(screen.getByTestId('week-line').textContent).toMatch(new RegExp(`^12 ${t.units.km} · ${t.activities.weekLine.runs(1)}`))
     expect(screen.queryByTestId('week-target-bar')).toBeNull()
     const card = screen.getByTestId('current-week')
@@ -175,8 +183,8 @@ describe('the archive under its months', () => {
     renderList(monthly)
     const firstMonths = screen.getAllByTestId('month').length
 
-    await user.click(screen.getByRole('tab', { name: t.activities.view.map }))
-    await user.click(screen.getByRole('tab', { name: t.activities.view.list }))
+    await user.click(screen.getByRole('button', { name: t.activities.view.map }))
+    await user.click(screen.getByRole('button', { name: t.activities.view.list }))
     await reachEnd()
 
     expect(screen.getAllByTestId('month').length).toBeGreaterThan(firstMonths)
@@ -204,9 +212,9 @@ describe('the archive under its months', () => {
     const months = screen.getAllByTestId('month')
     expect(months).toHaveLength(2)
     expect(months[0]!.textContent).toContain(formatDate('2026-09-01', { precision: 'month', year: 'always', style: 'full' }))
-    expect(within(months[0]!).getByTestId('month-line').textContent).toBe(`35 ${t.units.km} · ${t.activities.weekLine.runs(2)}`)
-    // Aug 31 - Sep 6 starts in August, so it counts there.
-    expect(within(months[1]!).getByTestId('month-line').textContent).toBe(`25 ${t.units.km} · ${t.activities.weekLine.runs(3)}`)
+    // Aug 31 - Sep 6 sits under August, but its Sep 1 run counts in September, by its date, as Plan counts it.
+    expect(within(months[0]!).getByTestId('month-line').textContent).toBe(`43 ${t.units.km} · ${t.activities.weekLine.runs(3)}`)
+    expect(within(months[1]!).getByTestId('month-line').textContent).toBe(`17 ${t.units.km} · ${t.activities.weekLine.runs(2)}`)
     for (const line of screen.getAllByTestId('past-week-line')) expect(line.textContent).toMatch(new RegExp(t.activities.weekLine.runs(1)))
   })
 
@@ -218,16 +226,28 @@ describe('the archive under its months', () => {
   })
 
   it('filters by four groups, without dots', () => {
-    renderList([run('a', '2026-09-20', 25)])
+    renderList([run('a', '2026-09-20', 25), { ...run('b', '2026-09-18', 10), type: 'Tempo' }, { ...run('c', '2026-09-14', 21), type: 'Race' }])
     const rail = screen.getByTestId('type-chips')
     const names = within(rail).getAllByRole('button').map((b) => b.textContent)
     expect(names).toEqual([t.activities.all, t.activities.groups.easy, t.activities.groups.workouts, t.activities.groups.races])
     expect(rail.querySelector('span[aria-hidden]')).toBeNull()
   })
 
-  it('lays the search field and the chip row each on one blur, the chips tint only', () => {
+  it('hides a group no run falls in', () => {
     renderList([run('a', '2026-09-20', 25)])
-    const search = screen.getByPlaceholderText(t.activities.searchPlaceholder).closest('label')!
+    const names = within(screen.getByTestId('type-chips')).getAllByRole('button').map((b) => b.textContent)
+    expect(names).toEqual([t.activities.all, t.activities.groups.easy])
+  })
+
+  it('files a run by the session it was for, so a run/walk the watch typed VO2 max is easy', () => {
+    renderList([run('a', '2026-09-20', 25), { ...run('b', '2026-09-18', 10), type: 'VO2Max' }], { b: 'Base' })
+    const names = within(screen.getByTestId('type-chips')).getAllByRole('button').map((b) => b.textContent)
+    expect(names).toEqual([t.activities.all, t.activities.groups.easy])
+  })
+
+  it('lays the search field and the chip row each on one blur, the chips tint only, the filter button inside the field', () => {
+    renderList([run('a', '2026-09-20', 25), { ...run('b', '2026-09-18', 10), type: 'Tempo' }, { ...run('c', '2026-09-14', 21), type: 'Race' }])
+    const search = screen.getByPlaceholderText(t.activities.searchPlaceholder).closest('label')!.parentElement!
     const row = screen.getByTestId('type-chips').parentElement!
     for (const group of [search.parentElement!, row]) {
       expect(group.className).toContain('on-aura-group')
@@ -240,7 +260,8 @@ describe('the archive under its months', () => {
     const selected = chips.find((c) => c.getAttribute('aria-pressed') === 'true')!
     expect(selected.className).toContain('bg-foreground')
     expect(selected.className).not.toContain('on-aura')
-    expect(screen.getByRole('button', { name: t.activities.filter.title }).className).toContain('on-aura')
+    expect(search).toContainElement(screen.getByRole('button', { name: t.activities.filter.title }))
+    expect(screen.getByPlaceholderText(t.activities.searchPlaceholder).className).toContain('text-base')
   })
 })
 
@@ -264,18 +285,18 @@ describe('the list at a phone', () => {
     expect(shown.textContent).not.toContain(t.activityTypes.Base)
   })
 
-  it('ellipses a long name', () => {
+  it('wraps a long name to two lines', () => {
     const name = 'Long progressive Sunday run along the river with friends from the club'
     renderList([{ ...run('a', '2026-09-22', 10), description: name }])
     const title = screen.getByText(name)
-    expect(title.className).toContain('truncate')
+    expect(title.className).toContain('line-clamp-2')
     expect(title.className).toContain('min-w-0')
   })
 
   it('names a structured session by its set, the meta line left to the date, time and HR', () => {
     const name = 'Threshold 3 × 7:40 - 3 × 8\'@4:25'
     renderList([{ ...run('a', '2026-09-22', 10), description: name }])
-    expect(screen.getByText('3 × 8′ @ 4:25').className).toContain('truncate')
+    expect(screen.getByText('3 × 8′ @ 4:25').className).toContain('line-clamp-2')
     expect(screen.getByText(`${formatWeekday('2026-09-22', true)} · 1:00:00`)).toBeInTheDocument()
     expect(screen.getByTestId('thumb-row').textContent).not.toContain('7:40')
   })
@@ -364,6 +385,7 @@ describe('the filter sheet', () => {
     await user.click(within(sheet).getByRole('button', { name: t.activities.filter.reset }))
     expect(within(sheet).queryAllByRole('checkbox', { checked: true })).toHaveLength(0)
     expect(within(sheet).getByRole('tab', { name: t.activities.sort.newest }).getAttribute('aria-selected')).toBe('true')
+    expect(within(sheet).getByRole('button', { name: t.activities.filter.reset })).toBeDisabled()
   })
 
   it('sorts by the longest run as a flat list', async () => {
@@ -396,17 +418,16 @@ describe('List and Map', () => {
     const user = userEvent.setup()
     renderList([run('a', '2026-09-20', 25)])
 
-    expect(screen.getByRole('tab', { name: t.activities.view.list }).getAttribute('aria-selected')).toBe('true')
     expect(screen.queryByTestId('global-map')).toBeNull()
 
-    await user.click(screen.getByRole('tab', { name: t.activities.view.map }))
+    await user.click(screen.getByRole('button', { name: t.activities.view.map }))
     expect(window.location.search).toBe('?view=map')
-    expect(screen.getByTestId('global-map').textContent).toBe(MAP.version)
+    expect(screen.getByTestId('global-map').textContent).toContain(MAP.version)
     // The list's controls give way to the map.
     expect(screen.queryByPlaceholderText(t.activities.searchPlaceholder)).toBeNull()
     expect(screen.queryByRole('button', { name: t.activities.filter.title })).toBeNull()
 
-    await user.click(screen.getByRole('tab', { name: t.activities.view.list }))
+    await user.click(screen.getByRole('button', { name: t.activities.view.list }))
     expect(window.location.search).toBe('')
     expect(screen.queryByTestId('global-map')).toBeNull()
   })
@@ -415,7 +436,38 @@ describe('List and Map', () => {
     window.history.replaceState(null, '', '/activities?view=map')
     renderList([run('a', '2026-09-20', 25)])
 
-    expect(screen.getByRole('tab', { name: t.activities.view.map }).getAttribute('aria-selected')).toBe('true')
     expect(screen.getByTestId('global-map')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: t.activities.view.map })).toBeNull()
+  })
+})
+
+describe('listBlocks', () => {
+  const week = (key: string, runs: [string, number][], isCurrent = false) =>
+    ({
+      key,
+      isCurrent,
+      totalKm: runs.reduce((sum, [, km]) => sum + km, 0),
+      items: runs.map(([date, distanceKm]) => ({ date, distanceKm })),
+      label: key,
+      easyPct: null,
+    }) as unknown as Parameters<typeof listBlocks>[0][number]
+
+  it("counts this week in its month, and says how long a break was rather than skip it", () => {
+    const blocks = listBlocks([week('2026-10-26', [['2026-10-27', 4]], true), week('2026-10-19', [['2026-10-20', 3]]), week('2026-04-06', [['2026-04-07', 6]])])
+    expect(blocks.map((b) => b.kind)).toEqual(['current', 'month', 'pause', 'month'])
+    expect(blocks[1]).toMatchObject({ key: '2026-10', km: 7, runs: 2 })
+    expect(blocks[2]).toMatchObject({ label: t.activities.pause(`${formatDate('2026-05-01', { precision: 'month', year: 'never' })} – ${formatDate('2026-09-01', { precision: 'month', year: 'never' })}`, '2026', 5) })
+  })
+
+  it('counts a month by date, as Plan does: a Sunday in the last week of the month before is the new month\'s', () => {
+    const blocks = listBlocks([
+      week('2026-11-09', [['2026-11-10', 8]], true),
+      week('2026-11-02', [['2026-11-03', 10]]),
+      week('2026-10-26', [['2026-10-27', 5], ['2026-11-01', 15]]),
+    ])
+    expect(blocks.filter((b) => b.kind === 'month')).toMatchObject([
+      { key: '2026-11', km: 33, runs: 3 },
+      { key: '2026-10', km: 5, runs: 1 },
+    ])
   })
 })

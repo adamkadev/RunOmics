@@ -132,14 +132,49 @@ describe('generateLoopRoutes', () => {
     expect(calls).toHaveLength(0)
   })
 
-  it('passes each seed its own vias and asks once, however far the tour misses', async () => {
+  it('passes each seed its own vias and asks once when the tour is close or has one via', async () => {
     const vias: [number, number][][] = [[[-150.01, 0]], [[-150, 0.01], [-150.01, 0.01]]]
-    const { gateway, calls } = fakeGateway((req) => found(req.seed, 12_000))
+    const { gateway, calls } = fakeGateway((req) => found(req.seed, req.seed === 10 ? 12_000 : 8500))
 
     const result = await generateLoopRoutes(gateway, { ...REQUEST, seeds: [10, 11], vias })
 
     expect(result.ok).toBe(true)
     expect(calls.map((c) => [c.seed, c.vias])).toEqual([[10, vias[0]], [11, vias[1]]])
+  })
+
+  it('asks again through the start of the chain when the tour runs far past the target, and keeps the closer', async () => {
+    const chain: [number, number][] = [[-150.01, 0], [-150.02, 0], [-150.03, 0], [-150.04, 0]]
+    const { gateway, calls } = fakeGateway((req) => found(req.seed, req.vias!.length === 4 ? 16_000 : 8200))
+
+    const result = await generateLoopRoutes(gateway, { ...REQUEST, seeds: [10], vias: [chain] })
+
+    expect(calls.map((c) => c.vias)).toEqual([chain, chain.slice(0, 2)])
+    expect(result).toEqual({ ok: true, candidates: [loop(10, 8200)] })
+  })
+
+  it('keeps the long tour when the shorter one misses by more, or fails', async () => {
+    const chain: [number, number][] = [[-150.01, 0], [-150.02, 0], [-150.03, 0], [-150.04, 0]]
+    const worse = fakeGateway((req, call) => (call === 1 ? found(req.seed, 10_000) : found(req.seed, 3000)))
+    expect(await generateLoopRoutes(worse.gateway, { ...REQUEST, seeds: [10], vias: [chain] })).toEqual({ ok: true, candidates: [loop(10, 10_000)] })
+    const failed = fakeGateway((req, call) => (call === 1 ? found(req.seed, 16_000) : { ok: false, kind: 'rateLimit' }))
+    expect(await generateLoopRoutes(failed.gateway, { ...REQUEST, seeds: [10], vias: [chain] })).toEqual({ ok: true, candidates: [loop(10, 16_000)] })
+  })
+
+  it('asks once when a short tour already runs its whole chain', async () => {
+    const chain: [number, number][] = [[-150.01, 0], [-150.02, 0]]
+    const { gateway, calls } = fakeGateway((req) => found(req.seed, 4000))
+    await generateLoopRoutes(gateway, { ...REQUEST, seeds: [10], vias: [chain] })
+    expect(calls).toHaveLength(1)
+  })
+
+  it('goes through the first vias only, then further along the chain when the loop came back short', async () => {
+    const chain: [number, number][] = [[-150.01, 0], [-150.02, 0], [-150.03, 0], [-150.04, 0]]
+    const { gateway, calls } = fakeGateway((req) => found(req.seed, req.vias!.length === 1 ? 4000 : 7900))
+
+    const result = await generateLoopRoutes(gateway, { ...REQUEST, seeds: [10], vias: [chain], firsts: [1] })
+
+    expect(calls.map((c) => c.vias)).toEqual([chain.slice(0, 1), chain.slice(0, 2)])
+    expect(result).toEqual({ ok: true, candidates: [loop(10, 7900)] })
   })
 
   it('reads a gateway that throws as a provider failure', async () => {
@@ -153,10 +188,19 @@ describe('generateLoopRoutes', () => {
 describe('parseLoopRequest', () => {
   const valid = { start: START, distanceM: 8000, seeds: [0, 1, 2, 3, 4] }
 
-  it('accepts a well-formed body, and leaves out the busy roads an older client still sends', () => {
+  it('accepts a well-formed body, and leaves out the busy roads and spots an older client still sends', () => {
     expect(parseLoopRequest(valid)).toEqual(valid)
     expect(parseLoopRequest({ ...valid, avoidBusyRoads: true })).toEqual(valid)
-    expect(parseLoopRequest({ ...valid, avoid: [[-150.01, 0, 80]] })?.avoid).toEqual([[-150.01, 0, 80]])
+    expect(parseLoopRequest({ ...valid, avoid: [[-150.01, 0, 80]] })).toEqual(valid)
+  })
+
+  it('keeps each chain\'s first count, and refuses one that is not a count of its vias', () => {
+    const vias = [[[-150.01, 0], [-150.02, 0]], [[-150, 0.01]]]
+    expect(parseLoopRequest({ ...valid, seeds: [3, 3, 4], vias: [vias[0], vias[0], vias[1]], firsts: [1, 1, 1] })).toMatchObject({ seeds: [3, 4], firsts: [1, 1] })
+    expect(parseLoopRequest({ ...valid, seeds: [1, 2], vias, firsts: [3, 1] })).toBeNull()
+    expect(parseLoopRequest({ ...valid, seeds: [1, 2], vias, firsts: [0, 1] })).toBeNull()
+    expect(parseLoopRequest({ ...valid, seeds: [1, 2], vias, firsts: [1] })).toBeNull()
+    expect(parseLoopRequest({ ...valid, firsts: [1, 1, 1, 1, 1] })).toBeNull()
   })
 
   it('folds repeated seeds into one request each', () => {
@@ -178,8 +222,6 @@ describe('parseLoopRequest', () => {
     ['seven seeds', { ...valid, seeds: [1, 2, 3, 4, 5, 6, 7] }],
     ['a fractional seed', { ...valid, seeds: [1.5] }],
     ['seeds that are not an array', { ...valid, seeds: 4 }],
-    ['an avoid spot 5 km wide', { ...valid, avoid: [[-150.01, 0, 5000]] }],
-    ['twenty-one avoid spots', { ...valid, avoid: Array.from({ length: 21 }, () => [-150.01, 0, 80]) }],
   ])('refuses %s', (_label, body) => {
     expect(parseLoopRequest(body)).toBeNull()
   })
@@ -192,7 +234,7 @@ describe('parseLoopRequest', () => {
   it.each([
     ['vias for fewer seeds', { ...valid, seeds: [1, 2], vias: [[[-150.01, 0]]] }],
     ['an empty via list', { ...valid, seeds: [1], vias: [[]] }],
-    ['four vias', { ...valid, seeds: [1], vias: [[[-150.01, 0], [-150.02, 0], [-150.03, 0], [-150.04, 0]]] }],
+    ['seventeen vias', { ...valid, seeds: [1], vias: [Array.from({ length: 17 }, (_, k) => [-150 - (k + 1) / 1000, 0])] }],
     ['a via past 90° of latitude', { ...valid, seeds: [1], vias: [[[-150, 91]]] }],
     ['a tour longer than a marathon', { ...valid, seeds: [1], vias: [[[-150.2, 0]]] }],
   ])('refuses %s', (_label, body) => {

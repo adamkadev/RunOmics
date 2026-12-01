@@ -146,7 +146,7 @@ describe('ActivityNotes owner gate', () => {
     render(<ActivityNotes activityId="a1" />)
     const row = await screen.findByTestId('note-row')
 
-    await vi.waitFor(() => expect(row).toHaveTextContent(t.activity.noteRow.add))
+    await vi.waitFor(() => expect(row).toHaveAccessibleName(t.activity.noteRow.add))
   })
 
   it('does not grant the editor on a matching email alone', async () => {

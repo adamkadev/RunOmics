@@ -12,16 +12,27 @@ import { useFullscreenChromeHidden } from './FullscreenChromeContext'
 import { TrophyIcon } from './TrophyIcon'
 import { GlassLayers } from '@/components/ui/GlassSurface'
 import { SPRING, useTabLens } from './useTabLens'
+import { SECOND_ATHLETE } from '@/lib/profile'
 
-const TABS = [
-  { href: '/',           label: t.nav.items.dashboard,   icon: LayoutDashboard },
-  { href: '/activities', label: t.nav.items.activities,  icon: Activity },
-  { href: '/plan',       label: t.nav.items.plan,        icon: CalendarDays },
-  { href: '/analytics',  label: t.nav.items.analytics,   icon: BarChart2 },
-  { href: '/profile',    label: t.nav.items.profile,     icon: TrophyIcon },
+const ALL_TABS = [
+  { href: '/',           label: t.nav.tabItems.dashboard,   icon: LayoutDashboard },
+  { href: '/activities', label: t.nav.tabItems.activities,  icon: Activity },
+  { href: '/plan',       label: t.nav.tabItems.plan,        icon: CalendarDays },
+  { href: '/analytics',  label: t.nav.tabItems.analytics,   icon: BarChart2 },
+  { href: '/profile',    label: t.nav.tabItems.profile,     icon: TrophyIcon },
 ] as const
 
+/** The second athlete rarely opens Analytics: it leaves her bar and stays one tap away from Today and Progress. */
+export function tabsFor(secondAthlete: boolean): readonly (typeof ALL_TABS)[number][] {
+  return secondAthlete ? ALL_TABS.filter((tab) => tab.href !== '/analytics') : ALL_TABS
+}
+
+const TABS = tabsFor(SECOND_ATHLETE)
+
 const TAB_HREFS = TABS.map((tab) => tab.href)
+
+/** Past this many letters a label is tightened, not shrunk: the tab font is already at its 10 px floor. */
+const LONG_LABEL = 10
 
 export const COLLAPSE_AFTER = 80
 const SCROLL_SLOP = 4
@@ -37,10 +48,12 @@ function useCollapsed(pathname: string): [boolean, () => void] {
     let last = window.scrollY
     const onScroll = () => {
       const y = window.scrollY
+      // A page's bounce at its foot, or a panel swap that shortens it, moves it up without the finger doing so.
+      const bottom = document.documentElement.scrollHeight - window.innerHeight - SCROLL_SLOP
       if (y <= COLLAPSE_AFTER) setCollapsed(false)
       else if (y > last + SCROLL_SLOP) setCollapsed(true)
-      else if (y < last - SCROLL_SLOP) setCollapsed(false)
-      else return
+      else if (y < last - SCROLL_SLOP && last < bottom) setCollapsed(false)
+      else if (y >= last - SCROLL_SLOP) return
       last = y
     }
     window.addEventListener('scroll', onScroll, { passive: true })
@@ -64,8 +77,9 @@ export function GlassTabBar() {
     setTapped(null)
   }
   const activeHref = tapped ?? currentHref
-  const activeIndex = Math.max(0, TAB_HREFS.indexOf(activeHref as (typeof TAB_HREFS)[number]))
-  const current = TABS.find((tab) => tab.href === currentHref) ?? TABS[0]
+  const tabIndex = TAB_HREFS.indexOf(activeHref as (typeof TAB_HREFS)[number])
+  const activeIndex = Math.max(0, tabIndex)
+  const current = TABS.find((tab) => tab.href === currentHref) ?? ALL_TABS[0]
   const CurrentIcon = current.icon
   const { rowRef, lens, rowHandlers } = useTabLens({
     count: TABS.length,
@@ -116,7 +130,7 @@ export function GlassTabBar() {
             )}
           >
             <div ref={rowRef} {...rowHandlers} className="relative flex h-full" style={{ touchAction: 'none' }}>
-            <Platter index={activeIndex} count={TABS.length} lens={lens} />
+            {(tabIndex >= 0 || lens) && <Platter index={activeIndex} count={TABS.length} lens={lens} />}
             {TABS.map(({ href, label, icon: Icon }) => {
               const active = currentHref === href
               const lit = activeHref === href
@@ -139,7 +153,10 @@ export function GlassTabBar() {
                   )}
                 >
                   <Icon size={24} strokeWidth={1.8} aria-hidden="true" />
-                  <span data-testid={active ? 'tab-active' : undefined} className={cn('text-tab', lit ? 'font-semibold' : 'font-medium')}>
+                  <span
+                    data-testid={active ? 'tab-active' : undefined}
+                    className={cn('text-tab whitespace-nowrap', label.length > LONG_LABEL && 'tracking-[-0.02em]', lit ? 'font-semibold' : 'font-medium')}
+                  >
                     {label}
                   </span>
                 </Link>

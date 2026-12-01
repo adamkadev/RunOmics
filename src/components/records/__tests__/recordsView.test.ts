@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  returnUnderWay,
   EFFORT_LIST_MAX,
   allEffortsLabel,
   effortGap,
@@ -43,16 +44,16 @@ describe('formatGap', () => {
 
 describe('predictionGap', () => {
   it('says how much faster the prediction is', () => {
-    expect(predictionGap(211, 206)).toEqual({ kind: 'faster', text: t.records.faster(t.records.gapSeconds(5)) })
-    expect(predictionGap(2650, 2547)).toEqual({ kind: 'faster', text: t.records.faster('1:43') })
+    expect(predictionGap(211, 206)).toEqual({ kind: 'faster', text: '−5 s' })
+    expect(predictionGap(2650, 2547)).toEqual({ kind: 'faster', text: '−1:43' })
   })
 
-  it('calls a prediction equal to the best to the second "at potential"', () => {
-    expect(predictionGap(345, 345.4)).toEqual({ kind: 'at', text: t.records.atPotential })
+  it('reads a prediction equal to the best to the second as no gap', () => {
+    expect(predictionGap(345, 345.4)).toEqual({ kind: 'at', text: '±0 s' })
   })
 
   it('says how much slower when the prediction trails the best', () => {
-    expect(predictionGap(1242, 1250)).toEqual({ kind: 'slower', text: t.records.slower(t.records.gapSeconds(8)) })
+    expect(predictionGap(1242, 1250)).toEqual({ kind: 'slower', text: '+8 s' })
   })
 })
 
@@ -119,5 +120,24 @@ describe('routeLatest', () => {
 
   it('calls it a new best when the latest run is the best', () => {
     expect(routeLatest(route([330, 316], 1))).toEqual({ kind: 'new-best', date: '2026-01-02' })
+  })
+
+  it('holds a run/walk to the run/walks on the route, and names one with none before it', () => {
+    const mixed = route([383, 568, 560], 0)
+    mixed.runs[1]!.runWalk = true
+    mixed.runs[2]!.runWalk = true
+    expect(routeLatest(mixed)).toMatchObject({ kind: 'behind', gapSeconds: -8 })
+    const first = route([383, 568], 0)
+    first.runs[1]!.runWalk = true
+    expect(routeLatest(first)).toMatchObject({ kind: 'run-walk' })
+  })
+})
+
+describe('returnUnderWay', () => {
+  it('keeps the Comeback tab while a milestone is pending or the return is recent, and drops it after', () => {
+    expect(returnUnderWay(null)).toBe(false)
+    expect(returnUnderWay({ ongoing: false, pending: ['nonstop5k'] })).toBe(true)
+    expect(returnUnderWay({ ongoing: true, pending: [] })).toBe(true)
+    expect(returnUnderWay({ ongoing: false, pending: [] })).toBe(false)
   })
 })

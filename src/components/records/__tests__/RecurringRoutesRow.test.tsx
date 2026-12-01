@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { act, render, screen } from '@testing-library/react'
+import { render, screen } from '@testing-library/react'
 import { RecurringRoutes } from '../RecurringRoutes'
 import { routeKey } from '@/lib/routeNames'
 import type { RecurringRoute } from '@/application/usecases/GetRecurringRoutes'
@@ -33,21 +33,6 @@ afterEach(() => {
 })
 
 describe('RecurringRoutes row', () => {
-  it('outlines the latest bar under the white accent, and fills it under every other', () => {
-    const latest = () => [...screen.getByTestId('pace-trail').children].find((bar) => bar.getAttribute('data-tone') === 'latest')!
-
-    render(<RecurringRoutes routes={[route(6)]} thisYear={2026} />)
-    expect(latest().className).toContain('bg-foreground')
-
-    act(() => {
-      localStorage.setItem('runomics-accent', 'mono')
-      window.dispatchEvent(new Event('runomics:accent-change'))
-    })
-    expect(latest().className).toContain('bg-transparent')
-    expect(latest().className).toContain('border-foreground')
-    localStorage.removeItem('runomics-accent')
-  })
-
   it('writes every distance to one decimal, beside the run count', () => {
     render(
       <RecurringRoutes
@@ -92,8 +77,24 @@ describe('RecurringRoutes row', () => {
 
     const line = screen.getByTestId('route-best')
     // Five runs at 280-284: the latest at 284, four behind the best.
-    expect(line.textContent).toBe(`${t.records.recurring.bestPace('4:40')} · ${t.records.recurring.lastPace('4:44')} +4s`)
+    expect(line.textContent).toBe(`${t.records.recurring.bestPace('4:40')} · ${t.records.recurring.lastPace('4:44')} +4 s`)
     expect(screen.getByTestId('route-gap').className).toContain('var(--warn)')
+  })
+
+  it('says a run/walk gap is measured against the run/walks on the route', () => {
+    const mixed: RecurringRoute = {
+      ...route(3),
+      runs: [
+        { activityId: 'a0', date: '2026-01-01', paceSecPerKm: 383 },
+        { activityId: 'a1', date: '2026-02-01', paceSecPerKm: 580, runWalk: true },
+        { activityId: 'a2', date: '2026-03-01', paceSecPerKm: 562, runWalk: true },
+      ],
+      bestPaceSecPerKm: 383,
+    }
+    render(<RecurringRoutes routes={[mixed]} thisYear={2026} />)
+
+    expect(screen.getByTestId('route-gap').textContent).toBe('−18 s')
+    expect(screen.getByTestId('route-run-walk-gap').textContent).toBe(` ${t.records.recurring.vsRunWalkBest}`)
   })
 
   it('says "new best" with the date when the latest run is the best', () => {

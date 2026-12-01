@@ -3,12 +3,12 @@ import { describe, expect, it, vi } from 'vitest'
 import type { PlannedWorkout } from '@/domain/activity/types'
 import type { PlanRun } from '../planRun'
 import type { PlanPhaseRange } from '@/application/usecases/GetTrainingPlan'
-import { formatDate, formatWeekday } from '@/lib/formatters'
+import { formatDate } from '@/lib/formatters'
 import { t } from '@/i18n'
 import { MonthView } from '../MonthView'
 
 function run(id: string, date: string, distanceKm: number, type: PlanRun['type'] = 'Base'): PlanRun {
-  return { id, date, type, description: '', distanceKm, durationSeconds: 2_700, paceSecPerKm: 320, avgHeartRate: 140, zonePercents: [], shownType: type }
+  return { id, date, type, description: '', distanceKm, durationSeconds: 2_700, paceSecPerKm: 320, avgHeartRate: 140, shownType: type }
 }
 
 const TODAY = '2026-10-19'
@@ -25,16 +25,17 @@ const RANGES: PlanPhaseRange[] = [
   { phase: 'build', startDate: '2026-10-12', endDate: '2026-11-22' },
 ]
 
-function renderMonth(onSelectDay = vi.fn()) {
+function renderMonth(onSelectDay = vi.fn(), { runs = RUNS, planned = PLANNED, goalKm = null }: { runs?: PlanRun[]; planned?: PlannedWorkout[]; goalKm?: number | null } = {}) {
   const byDate = new Map<string, PlanRun[]>()
-  for (const a of RUNS) byDate.set(a.date, [a])
+  for (const a of runs) byDate.set(a.date, [a])
   render(
     <MonthView
       year={2026}
       month={9}
       byDate={byDate}
-      byDatePlanned={new Map(PLANNED.map((p) => [p.date, p]))}
+      byDatePlanned={new Map(planned.map((p) => [p.date, p]))}
       planPhaseRanges={RANGES}
+      goalKm={goalKm}
       today={TODAY}
       atPresent
       onToday={() => {}}
@@ -53,12 +54,25 @@ const weeks = () => screen.getAllByTestId('month-week')
 
 describe('the month grid', () => {
   it('draws only the weeks the month needs, Monday to Sunday', () => {
-    renderMonth()
+    renderMonth(vi.fn(), { planned: [...PLANNED, { date: '2026-10-28', name: 'Easy', type: 'Base', distanceM: 6_000 }] })
 
-    // October 2026 starts on a Thursday and ends on a Saturday: five weeks.
     expect(weeks()).toHaveLength(5)
     expect(cell('2026-09-28').dataset.outsideMonth).toBe('true')
     expect(cell('2026-09-28').className).toContain('opacity-40')
+    expect(screen.queryByTestId('month-plan-end')).toBeNull()
+  })
+
+  it('folds the weeks after the plan’s last session into one line', () => {
+    renderMonth()
+
+    expect(weeks()).toHaveLength(4)
+    expect(screen.getByTestId('month-plan-end').textContent).toBe(t.plan.month.noneAfter(formatDate('2026-10-25', { style: 'bare', year: 'never' })))
+  })
+
+  it('folds nothing when the plan goes on into next month', () => {
+    renderMonth(vi.fn(), { planned: [...PLANNED, { date: '2026-11-03', name: 'Easy', type: 'Base', distanceM: 6_000 }] })
+
+    expect(screen.queryByTestId('month-plan-end')).toBeNull()
   })
 
   it('fills a run in its colour, dashes a session still to come, and leaves rest empty', () => {
@@ -78,13 +92,14 @@ describe('the month grid', () => {
     renderMonth()
 
     expect(cell('2026-10-16').dataset.cellState).toBe('missed')
-    expect(tile('2026-10-16').style.border).toBe('1px dashed var(--warn)')
+    expect(tile('2026-10-16').style.border).toBe('1px dashed var(--muted-foreground)')
   })
 
-  it('fills today’s date in the accent', () => {
+  it('writes only today’s date in the accent', () => {
     renderMonth()
 
-    expect(within(cell(TODAY)).getByText('19').className).toContain('bg-accent')
+    expect(within(cell(TODAY)).getByText('19').className).toContain('text-accent-text')
+    expect(within(cell(TODAY)).getByText('19').className).not.toContain('bg-accent')
   })
 })
 
@@ -98,25 +113,40 @@ describe('the phases down the side', () => {
     ])
   })
 
-  it('borders each week in its phase, the current one in the accent, and lifts the current week', () => {
+  it('bars each week in its phase, cut between weeks, and lifts the current week in glass', () => {
     renderMonth()
 
+    const bars = screen.getAllByTestId('month-phase-bar')
     const [first, , , current] = weeks()
-    expect(first!.style.borderLeftColor).toBe('var(--zone-1)')
-    expect(current!.style.borderLeftColor).toBe('var(--accent)')
+    expect(bars).toHaveLength(weeks().length)
+    expect(bars[0]!.style.background).toBe('var(--zone-1)')
+    expect(bars[3]!.style.background).toBe('var(--plan-phase)')
     expect(current!.dataset.current).toBe('true')
-    expect(current!.className).toContain('bg-card')
+    expect(current!.className).toContain('lg')
+    expect(first!.className).not.toContain('lg ')
+  })
+
+  it('carries the month’s km beside its name', () => {
+    renderMonth()
+
+    expect(screen.getByTestId('month-total').textContent).toMatch(new RegExp(`^[\\d.]+ ${t.units.km}$`))
   })
 })
 
 describe('the km column', () => {
-  it('reads each week as run over planned, a week to come as its plan', () => {
-    renderMonth()
+  it('reads each week as run over planned, and this week before a run and a week to come as planned', () => {
+    renderMonth(vi.fn(), { planned: [...PLANNED, { date: '2026-10-28', name: 'Easy', type: 'Base', distanceM: 6_000 }] })
 
     const totals = screen.getAllByTestId('month-week-total').map((c) => c.textContent)
     expect(totals[2]).toBe('18/ 24')
-    expect(totals[3]).toBe('0/ 29')
-    expect(totals[4]).toBe('–')
+    expect(totals[3]).toBe(`29${t.plan.month.plannedWord}`)
+    expect(totals[4]).toBe(`6${t.plan.month.plannedWord}`)
+  })
+
+  it('leaves a past week with no plan and no run blank', () => {
+    renderMonth()
+
+    expect(screen.getAllByTestId('month-week-total')[1]!.textContent).toBe('')
   })
 })
 
@@ -160,30 +190,41 @@ describe('the legend and the summary', () => {
     expect(screen.getByTestId('legend-easy').querySelector<HTMLElement>('span')!.style.background).toBe('var(--zone-2)')
   })
 
-  it('reads the month’s own km against its plan, the phase left to its rows', () => {
-    renderMonth()
+  it('reads the month’s km against its goal, and the plan’s days and km on a line of their own', () => {
+    renderMonth(vi.fn(), { goalKm: 120 })
 
-    const summary = screen.getByTestId('month-summary')
-    expect(summary.textContent).toContain(t.plan.month.kmOf('18', '53'))
+    const covers = t.plan.month.planCovers(formatDate('2026-10-13', { style: 'bare', year: 'never' }), formatDate('2026-10-25', { style: 'bare', year: 'never' }))
+    expect(screen.getByTestId('month-km').textContent).toBe(t.plan.month.runGoal('18', '120'))
+    expect(screen.getByTestId('month-plan').textContent).toBe(`${covers} · ${t.plan.month.plannedKm('53')}`)
+    expect(screen.getByTestId('month-plan-fill').style.width).toBe('15%')
   })
 
   it('compares the plan’s own days, and says the month’s total beside them', () => {
     renderMonth()
 
-    const km = screen.getByTestId('month-km').textContent!
-    expect(km).toContain(t.plan.month.kmOf('18', '53'))
-    expect(km).toContain(
+    expect(screen.getByTestId('month-km').textContent).toBe(t.plan.month.runPlanned('18', '53'))
+    expect(screen.getByTestId('month-plan').textContent).toBe(
       t.plan.month.planCovers(formatDate('2026-10-13', { style: 'bare', year: 'never' }), formatDate('2026-10-25', { style: 'bare', year: 'never' })),
     )
-    expect(km).toContain(t.plan.month.monthTotal('18'))
   })
 
-  it('opens the next key session in the Week view', () => {
-    const onSelectDay = renderMonth()
+  it('counts a run between the plan’s first and last day though no session was set for it', () => {
+    renderMonth(vi.fn(), { runs: [...RUNS, run('d', '2026-10-15', 5), run('e', '2026-10-05', 7)] })
 
-    const key = screen.getByTestId('month-next-key')
-    expect(key.textContent).toContain(`${formatWeekday('2026-10-21', true)} · 3 × 8 min threshold`)
-    fireEvent.click(key)
-    expect(onSelectDay).toHaveBeenCalledWith('2026-10-21')
+    expect(screen.getByTestId('month-km').textContent).toBe(t.plan.month.runPlanned('23', '53'))
+    expect(screen.getByTestId('month-plan').textContent).toContain(t.plan.month.monthTotal('30'))
+  })
+
+  it('leaves the caption out when the plan runs through the whole month', () => {
+    const planned: PlannedWorkout[] = ['2026-09-29', '2026-10-02', '2026-10-06', '2026-10-13', '2026-10-20', '2026-10-27', '2026-11-03'].map((date) => ({
+      date,
+      name: 'Easy',
+      type: 'Base',
+      distanceM: 5_000,
+    }))
+    renderMonth(vi.fn(), { planned, runs: [...RUNS, run('d', '2026-10-01', 4)] })
+
+    expect(screen.getByTestId('month-km').textContent).toBe(t.plan.month.runPlanned('22', '25'))
+    expect(screen.queryByTestId('month-plan')).toBeNull()
   })
 })

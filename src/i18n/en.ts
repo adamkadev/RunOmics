@@ -56,17 +56,24 @@ export const en = {
       activities: 'Activities',
       plan: 'Plan',
       analytics: 'Analytics',
-      heatmap: 'Heatmap',
+      heatmap: 'Map',
       profile: 'Progress',
       settings: 'Settings',
+    },
+    tabItems: {
+      dashboard: 'Today',
+      activities: 'Activities',
+      plan: 'Plan',
+      analytics: 'Analytics',
+      profile: 'Progress',
     },
     // The compact bar's back chevron, named for the page it goes to.
     backTo: (page: string) => `Back to ${page}`,
     // The tab bar shrunk to its active tab: the button that brings it back.
-    showTabs: (page: string) => `${page} - show tabs`,
+    showTabs: (page: string) => `${page} – show tabs`,
   },
   meta: {
-    description: 'Your personal running training dashboard - stats, maps, trends.',
+    description: 'Your personal running training dashboard – stats, maps, trends.',
   },
 
   theme: {
@@ -87,17 +94,17 @@ export const en = {
   zoneLabels: {
     1: 'Recovery',
     2: 'Easy',
-    3: 'Aerobic',
+    3: 'Moderate',
     4: 'Threshold',
     5: 'Max',
   } as Record<number, string>,
 
   vo2Grade: {
-    title: 'VO₂ max grade',
+    title: 'VO₂max grade',
     band: (sex: 'male' | 'female', bracket: string) => `${sex === 'male' ? 'Men' : 'Women'} ${bracket.replace('-', '–')}`,
     source: 'ACSM percentiles',
-    // The card's value, "57.0 VO₂ max", and its percentile in its band.
-    valueLabel: 'VO₂ max',
+    // The card's value, "57.0 VO₂max", and its percentile in its band.
+    valueLabel: 'VO₂max',
     topInBand: (n: number, sex: 'male' | 'female', bracket: string) => `Top ${n}% · ${sex === 'male' ? 'men' : 'women'} ${bracket.replace('-', '–')}`,
     in30d: 'in 30 days',
     newGrade: 'New grade',
@@ -106,6 +113,7 @@ export const en = {
     upFrom: (grade: string) => `up from ${grade}`,
     downFrom: (grade: string, daysOff: number | null) => (daysOff ? `From ${grade} after ${daysOff} days off` : `From ${grade}`),
     calibrating: 'Calibrating',
+    afterReprise: 'The grade and percentile come back after your comeback block.',
     gradeIn: (n: number) => `Grade in ${n} more run${n === 1 ? '' : 's'}`,
     gradeAfter: 'Grade after 4 weeks of runs with heart rate',
     open: 'VO₂max grade details',
@@ -133,7 +141,7 @@ export const en = {
     },
     fitness: { term: 'Fitness', definition: 'Fitness (CTL) is your 42-day average training load: the work your body has absorbed.' },
     fatigue: { term: 'Fatigue', definition: 'Fatigue (ATL) is your 7-day average training load: what the last week has cost you.' },
-    vma: { term: 'VMA', definition: 'Maximal aerobic speed: the speed you reach at VO₂max, held for about six minutes.' },
+    vma: { term: 'vVO₂max', definition: 'Maximal aerobic speed: the speed you reach at VO₂max, held for about six minutes.' },
     vo2Grade: { term: 'Men / Women and age', definition: 'Your VO₂max against people of your sex and age decade, from the age and sex norms your watch uses (ACSM / Cooper Institute percentiles). A+ is the top 5%, C below the 45th percentile. The grade changes only once your VO₂max has stayed past the edge for 7 days.' },
     vo2max: { term: 'VO₂max', definition: 'The most oxygen your body can use per kilo each minute, as your watch estimates it from your runs.' },
     lthr: { term: 'Threshold HR', definition: 'Lactate-threshold heart rate (LTHR): about the heart rate you could hold for an hour-long race.' },
@@ -149,41 +157,42 @@ export const en = {
   },
 
   consistency: {
-    ranges: { '3m': '3M', '6m': '6M', '1y': '1Y' },
+    rangesMenu: { since: 'Since you returned', '3m': '3 months', '6m': '6 months', '1y': '1 year' } as Record<string, string>,
     // What a screen reader says for each range.
-    rangesSpoken: { '3m': '3 months', '6m': '6 months', '1y': '1 year' },
+    rangesSpoken: { since: 'Since you returned', '3m': '3 months', '6m': '6 months', '1y': '1 year' } as Record<string, string>,
+    pauseLabel: (weeks: number) => `Break, ${weeks} weeks without a run`,
     rangeLabel: 'Window',
+    rangeButton: (words: string) => `Window: ${words}`,
     streakEyebrow: 'Weekly streak',
     weeks: (weeks: number): string => (weeks === 1 ? 'week' : 'weeks'),
-    streakRule: (target: number, best: number) => `${target}+ runs a week · best ${best}`,
     thisWeek: 'This week',
-    thisWeekRuns: (runs: number, target: number) => `${runs} of ${target}`,
+    thisWeekRuns: (runs: number) => `${runs} done`,
+    keeps: (runs: number) => `${runs} more keeps it`,
+    streakKept: 'streak kept',
     planned: (sessions: number) => `${sessions} planned`,
     thisWeekLabel: (runs: number, target: number) => `This week: ${runs} of ${target} runs`,
     weeksOnTarget: 'weeks on target',
+    weeksOf: (counted: number) => `/${counted}`,
     runsPerWeek: 'runs / week',
     runs: (runs: number): string => (runs === 1 ? 'run' : 'runs'),
     perWeek: 'Runs per week',
     target: (runs: number) => `target ${runs}`,
-    legend: { onTarget: (runs: number) => `${runs}+ runs`, under: 'under', planned: 'planned', streak: 'streak' },
+    legend: { onTarget: (runs: number) => `${runs}+ runs`, under: 'under', streak: 'streak' },
     weekLabel: (week: string, runs: number) => `Week of ${week}: ${runs} run${runs === 1 ? '' : 's'}`,
-    runningWeek: 'Your running week',
-    weeksRan: (weeks: number) => `weeks you ran, of ${weeks}`,
+    runningWeek: 'Your week',
     weekdayLabel: (day: string, weeks: number) => `${day}: ${weeks} week${weeks === 1 ? '' : 's'}`,
     anchor: (day: string) => `${day} is your anchor`,
     anchorWeeks: (weeks: number, of: number) => `, ${weeks} of ${of} weeks.`,
-    restDay: (day: string) => `${day} stays a rest day.`,
+    mostOften: (days: string[]) => `${new Intl.ListFormat('en', { type: 'conjunction' }).format(days)} come up most often.`,
     sheet: {
       title: (week: string) => `Week of ${week}`,
       summary: (runs: number, km: string, time: string) => `${runs} run${runs === 1 ? '' : 's'} · ${km} km · ${time}`,
-      hit: 'Target hit',
-      under: 'Under target',
-      current: 'In progress',
-      runsColumn: 'runs',
+      hit: 'target hit',
+      under: 'under target',
+      current: 'in progress',
       seeRuns: (runs: number) => (runs === 1 ? 'See the run in Activities' : `See the ${runs} runs in Activities`),
       prevMonth: 'Previous month',
       nextMonth: 'Next month',
-      close: 'Close',
     },
     empty: 'No runs yet.',
   },
@@ -284,33 +293,39 @@ export const en = {
       year: 'Year',
       type: 'Type',
       filters: {
-        button: 'Filters',
-        buttonActive: (n: number) => `Filters, ${n} on`,
-        title: 'Filters',
+        layer: 'Layer',
+        layerHeat: 'Heat',
+        layerDistricts: 'Districts',
+        button: 'Map and filters',
+        buttonActive: (n: number) => `Map and filters, ${n} filter${n === 1 ? '' : 's'} on`,
+        title: 'Map and filters',
         reset: 'Reset',
         all: 'All',
-        show: (n: number) => `Show ${n} run${n === 1 ? '' : 's'}`,
+        // `place` is the area pill's name, null while it has only coordinates.
+        show: (n: number, place: string | null) => `Show ${n} run${n === 1 ? '' : 's'}${place ? ` in ${place}` : ''}`,
         // The card's eyebrow, with more than one type ticked.
         types: (n: number) => `${n} types`,
       },
-      fullscreen: 'Fullscreen',
-      exitFullscreen: 'Exit fullscreen',
+      // The area sheet's handle, and its open height's list of runs.
+      sheet: {
+        raise: 'Raise the sheet',
+        expand: 'Show the areas and runs in view',
+        collapse: 'Lower the sheet',
+        runsInView: 'Runs in view',
+        moreRuns: (n: number) => `${n} more run${n === 1 ? '' : 's'}: zoom in to see them`,
+      },
       less: 'Rare',
       more: 'Frequent',
       tracksFailed: 'Your runs couldn’t load.',
       noRoutes: 'No routes for this filter',
       loadFailed: 'The map couldn’t load.',
-      mapUnavailable: 'Map unavailable - no map token configured',
+      mapUnavailable: 'Map unavailable – no map token configured',
       attribution: '© MapTiler · © OpenStreetMap contributors',
       // The ⓘ that opens the credits on every map.
       credits: 'Map credits',
       territory: {
         // The place is the eyebrow's; the ring is the map's.
-        headline: (percent: number, reach: string, home: boolean) => ({
-          lead: `${percent}% of your running is here. Half your runs stay inside the `,
-          accent: `${reach} ring`,
-          tail: home ? ' around home.' : ' around where they start.',
-        }),
+        headline: (percent: number) => ({ lead: `${percent}% of your running is here.`, accent: '', tail: '' }),
         homeArea: 'Home area',
         runsStat: 'Runs',
         kmStat: 'Distance',
@@ -320,29 +335,22 @@ export const en = {
       // around it, by how much of each the runs have covered.
       districts: {
         // The layers button: a toggle, pressed while the layer shows.
-        layersButton: 'Show quartiers',
-        legend: 'Quartier coverage',
+        legend: 'District coverage',
         fog: 'Fog',
         partly: 'Partly',
         complete: 'Complete',
-        // The insight card. `distance` is "1.9 km", or null without a home.
-        headline: (done: number, total: number, next: string, distance: string | null) => ({
-          lead: `${done} of ${total} quartier${total === 1 ? '' : 's'} complete. `,
-          accent: next,
-          tail: distance ? ` is next, ${distance} from home.` : ' is next.',
-        }),
+        // The insight card. `pct` is "79%".
+        headline: (next: string, pct: string) => ({ lead: '', accent: next, tail: ` is next, ${pct} done.` }),
         allComplete: (total: number) => ({
-          lead: total === 1 ? 'Your quartier is complete.' : `All ${total} quartiers complete.`,
+          lead: total === 1 ? 'Your district is complete.' : `All ${total} districts complete.`,
           accent: '',
           tail: '',
         }),
-        loading: { lead: 'Counting the quartiers you’ve run…', accent: '', tail: '' },
-        failed: { lead: 'Your quartiers couldn’t be counted just now.', accent: '', tail: '' },
+        loading: { lead: 'Counting the districts you’ve run…', accent: '', tail: '' },
+        failed: { lead: 'Your districts couldn’t be counted just now.', accent: '', tail: '' },
         completeStat: 'Complete',
         ofTotal: (total: number) => `of ${total}`,
         exploredStat: 'Explored',
-        nextStat: 'Next quartier',
-        planRunIn: (name: string) => `Plan a run in ${name}`,
         // The expanded map's card. `pct` is "8%"; `distance` "1.9 km", or null without a home.
         nextToExplore: 'Next to explore',
         nextMeta: (pct: string, distance: string | null) => (distance ? `${pct} explored · ${distance} from home` : `${pct} explored`),
@@ -351,13 +359,11 @@ export const en = {
         planRun: 'Plan a run',
         // A quartier's sheet, opened by a tap on it.
         sheet: {
-          quartierOf: (commune: string) => `Quartier · ${commune}`,
+          quartierOf: (commune: string) => `District · ${commune}`,
           commune: 'Commune',
           explored: (pct: string) => `${pct} explored`,
-          // `n` formats a count for the reader's locale.
-          cells: (visited: number, total: number, n: (count: number) => string) => `${n(visited)} of ${n(total)} cell${total === 1 ? '' : 's'}`,
-          completeAt: (pct: string) => `Complete at ${pct}`,
-          completeSince: (date: string) => `Complete since ${date}`,
+          completeAt: (pct: string) => `complete at ${pct}`,
+          completeSince: (date: string) => `complete since ${date}`,
           runHere: 'Run here',
           lastRun: 'Last run',
           fromHome: 'From home',
@@ -367,88 +373,46 @@ export const en = {
       // Explore's route generator: a loop in one quartier, sized to today's plan, out as a GPX file.
       explore: {
         back: 'Back',
-        title: (name: string) => `Run in ${name}`,
-        loop: 'Loop',
-        // The title pill's tail: `pct` is "94%".
-        newShare: (pct: string) => `${pct} new`,
+        // `street` is the start's, "Rue Émile Michel"; null when the map can't name it.
+        title: (street: string | null) => (street ? `Run from ${street}` : 'Run from the map point'),
+        titleWaiting: 'Choose a start',
+        // The bar over the map once a loop is drawn. `km` is "8.5 km".
+        loopOf: (km: string) => `Loop · ${km}`,
         todaysPlan: 'Today’s plan',
         // The row for another day's session, from Plan's "Find a route". `day` is "Sat 24".
         planFor: (day: string) => `Plan for ${day}`,
         // The plan row as a button: back to the plan's distance. `km` is "9.5 km".
         usePlanDistance: (km: string) => `Use the plan’s distance, ${km}`,
         start: {
-          label: 'Start',
-          modes: { pick: 'Map point', quartier: 'Quartier' },
-          modesFull: { pick: 'Start from a point I tap on the map', quartier: 'Start inside the quartier' },
           pickPrompt: 'Tap the map where you’ll start.',
+          // Under the title. `distance` is "0.9 km", or null without a home.
+          line: (distance: string | null) => (distance ? `${distance} from home · tap the map to move the start` : 'Tap the map to move the start'),
+          // Under the title while the start is the one picked for the athlete, before any tap.
+          usual: 'Where most of your runs start · tap the map to move it',
         },
         // The button that takes the shortest distance reaching the quartier. `km` is "12.5 km".
         useDistance: (km: string) => `Use ${km}`,
+        // The quartier the loop is in; the owner can switch it from the one picked for them.
+        district: 'District',
+        // `pct` is "12%". The automatic pick reads as such once switched away from.
+        districtOption: (name: string, pct: string) => `${name} · ${pct}`,
+        districtAuto: (name: string, pct: string) => `${name} · ${pct} · suggested`,
         distance: 'Distance',
         shorter: 'Shorter',
         longer: 'Longer',
-        options: 'Route options',
         avoidBusyRoads: 'Avoid busy roads',
-        newStreetsFirst: 'New streets first',
-        // On by itself on a reps or tempo day: flat ground, on paths and cycleways rather than across streets.
-        flatForReps: 'Flat for the reps',
-        // The options row's summary, "Loop · Avoid busy roads · New streets first": one line on a 393 pt phone.
-        summary: { avoidBusyRoads: 'Avoid busy roads', newStreetsFirst: 'New streets first', flatForReps: 'Flat' },
-        // The climb a loop may hold for the day's session. `max` and `perKm` are whole metres a km, "20".
-        climb: {
-          sessions: {
-            quality: 'Quality day',
-            beforeQuality: 'Before a quality day',
-            recovery: 'Recovery run',
-            long: 'Long run',
-            easy: 'Easy run',
-            none: 'No session planned',
-          },
-          upTo: (session: string, max: string) => `${session} · up to ${max} m/km of climb`,
-          within: (session: string, perKm: string, max: string) => `${session} · ${perKm} of ${max} m/km of climb`,
-          over: (session: string, perKm: string, max: string) => `${session} · ${perKm} m/km of climb, over ${max}`,
-          flat: (session: string) => `${session} · as flat as it gets`,
-          flatLoop: (session: string, perKm: string) => `${session} · ${perKm} m/km of climb, flat wanted`,
-        },
-        // When the run would end after dusk or start before dawn. `time` is "17:27" on the athlete's clock.
-        dark: {
-          dusk: (time: string) => `Sunset ${time} · streets first after dark`,
-          dawn: (time: string) => `Dark until ${time} · streets first`,
-          night: 'Dark all day · streets first',
-        },
-        // `pct` is "18%".
-        trailShare: (pct: string) => `${pct} on trails or unpaved ground`,
-        steepHint: 'Steep climbs: walk them to keep it easy',
-        // Places the owner marks for loops to go around: a fallen tree, a flooded path.
-        avoid: {
-          title: 'Spots to avoid',
-          mark: 'Mark a spot',
-          cancel: 'Cancel',
-          markPrompt: 'Tap the map where loops must not go.',
-          // A spot's row. `date` is "26 Oct".
-          marked: (date: string) => `Marked ${date}`,
-          // A spot whose reason wears off: "Marked 26 Oct · until 16 Nov".
-          markedUntil: (date: string, until: string) => `Marked ${date} · until ${until}`,
-          locate: (date: string) => `Show the spot marked ${date} on the map`,
-          radius: 'Size',
-          radiusM: (m: string) => `${m} m`,
-          full: (max: number) => `${max} spots is the most. Remove one to mark another.`,
-          reason: 'Reason',
-          reasons: { none: 'No reason', blocked: 'Blocked', mud: 'Muddy', unsafe: 'Unsafe' },
-          remove: 'Remove spot',
-          failed: 'That change wasn’t saved. Try again.',
-        },
         distanceStat: 'Distance',
         timeStat: 'Time',
         // Under the time: the pace it is worked out at, "5:50".
         atPace: (pace: string) => `At ${pace}`,
         climbStat: 'Climb',
         newStat: 'New',
-        regenerate: 'Regenerate',
+        // `km` is "9.0 km".
+        generate: (km: string) => `Generate ${km} loop`,
         download: 'Download GPX',
+        downloadShort: 'GPX',
         saved: 'Saved',
         share: 'Share GPX',
-        footnote: 'GPX file · import into Garmin Connect, Coros or Suunto',
         generating: 'Finding loops…',
         retry: 'Try again',
         errors: {
@@ -459,8 +423,8 @@ export const en = {
           dailyQuota: 'Today’s route quota is used up.',
           noRoute: 'No loop found here. Try another distance.',
           upstream: 'The routing service didn’t answer. Try again.',
-          tooFar: (km: string) => `Too far for this distance: from here, a loop through this quartier needs ${km}.`,
-          tooFarToRun: 'Too far to run there and back. Start in the quartier instead.',
+          tooFar: (km: string) => `Too far for this distance: from here, a loop through this district needs ${km}.`,
+          tooFarToRun: 'Too far to run there and back. Start in the district instead.',
         },
         // The GPX's name and description. `km` is "8.1".
         gpxName: (name: string, km: string) => `RunOmics · ${name} · ${km} km`,
@@ -474,13 +438,11 @@ export const en = {
     athlete: {
       title: 'Athlete & zones',
       back: 'Progress',
-      fromGarmin: 'From your watch',
-      syncedAgo: (when: string) => `From your watch · synced ${when}`,
     },
     notFound: {
       code: '404',
-      heading: "This page went on a run and didn't come back.",
-      sub: "The route you're looking for doesn't exist.",
+      heading: "This page went on a run and didn’t come back.",
+      sub: "The route you’re looking for doesn’t exist.",
       back: 'Back to Today',
     },
     error: {
@@ -503,7 +465,8 @@ export const en = {
     about: (version: string, commit: string) => `RunOmics ${version} · ${commit}`,
     buildCopied: 'Build info copied',
     sections: {
-      profile: 'Profile · from your watch',
+      account: 'Account',
+      watch: 'From your watch',
       appearance: 'Appearance',
       data: 'Data',
       notifications: 'Notifications',
@@ -622,7 +585,7 @@ export const en = {
       viewRun: 'View run ›',
     },
     rowAction: {
-      signIn: 'Sign in ›',
+      needsAccount: 'needs sign-in',
     },
     appearance: {
       themeLabel: 'Theme',
@@ -631,34 +594,34 @@ export const en = {
       dark: 'Dark',
       // Light mode's background.
       glowLabel: 'Background glow',
-      glowHint: 'Colour behind the top of each page',
-      reducedTransparencyNote: ' · off while Reduce Transparency is on',
+      reducedTransparencyNote: 'Off while Reduce Transparency is on',
     },
     accent: {
       title: 'Accent',
-      caption: 'charts & highlights',
+      caption: 'Buttons, selection, your routes',
       options: {
         teal:     { label: 'Teal' },
         cyan: { label: 'Cyan' },
-        violet:     { label: 'Violet' },
-        pink:     { label: 'Pink' },
-        mono:     { label: 'Mono' },
+        heather:  { label: 'Heather' },
       },
     },
     auth: {
       signIn: 'Sign in with Google',
       signOut: 'Sign out',
       switchAccount: 'Sign out and try another account',
-      accessDenied: 'Access denied - this page is restricted to the site owner.',
+      accessDenied: 'Access denied – this page is restricted to the site owner.',
       signingIn: 'Signing in...',
       error: 'Could not sign in, please retry.',
       notConfigured: 'Sign-in is not available right now.',
-      signInToManage: 'Sign in to manage',
+      // The top row of Settings, as Apple ID is in iOS.
+      signInRow: 'Sign in',
+      signInHint: 'Export runs, get a nudge before sessions',
+      provider: 'Google',
     },
     athlete: {
       thresholdPace: 'Threshold',
       thresholdHr: 'Threshold HR',
-      vma: 'VMA',
+      vma: 'vVO₂max',
       maxHr: 'Max HR',
       // The watch's setting the zones and the load are computed from, not a
       // reading of today (Analytics > Recovery has that, "Daily resting HR").
@@ -667,12 +630,11 @@ export const en = {
       height: 'Height',
       fitnessAge: 'Fitness age',
       // Fitness age against the real age: "18 vs 29".
-      ofAge: (age: number) => `vs ${age}`,
       achievableFitnessAge: 'Potential',
       fitnessAgeBand: {
-        younger: (years: number) => `−${years} yrs`,
+        younger: (years: number) => `−${years} ${years === 1 ? 'yr' : 'yrs'}`,
         onPar: 'on par',
-        older: (years: number) => `+${years} yrs`,
+        older: (years: number) => `+${years} ${years === 1 ? 'yr' : 'yrs'}`,
       },
     },
     actions: {
@@ -686,7 +648,7 @@ export const en = {
       garmin: 'your watch’s app',
       connected: (source: string) => `${source} connected`,
       readOnly: 'Runs are read-only here',
-      readOnlySynced: (when: string, runs: string) => `last synced ${when} · ${runs} · read-only here`,
+      readOnlySynced: (when: string, runs: string) => `synced ${when} · ${runs}`,
       // The device row's line after its dot: "Synced 2h ago · 315 runs".
       connectedNow: 'Connected',
       lastSyncedAgo: (when: string) => `Synced ${when}`,
@@ -705,10 +667,11 @@ export const en = {
     profile: {
       // Under the read-only height and weight. No brand in the words: the data is
       // imported JSON, and the brand can change.
-      readOnly: 'From your watch - edit in your watch app.',
-      // The Athlete & zones row's value: "LTHR 179 · Max 200".
-      lthr: (bpm: number) => `LTHR ${bpm}`,
-      maxHr: (bpm: number) => `Max ${bpm}`,
+      readOnly: 'Read-only here; edit them in your watch app.',
+      heartRate: 'Heart rate',
+      // The heart rate row's value: "max 200 · threshold 179".
+      lthr: (bpm: number) => `threshold ${bpm}`,
+      maxHr: (bpm: number) => `max ${bpm}`,
     },
     offlineCache: {
       clear: 'Clear offline cache',
@@ -740,11 +703,8 @@ export const en = {
     // A Home Screen app resumed after midnight still shows the day it was opened on.
     stalePage: 'Yesterday’s page, refresh',
     readiness: {
-      open: 'Open Load in Analytics',
       // Everyday words, not acronyms.
       formLabel: 'Form',
-      // Over yesterday's verdict, shown until the night's sync writes today's.
-      yesterday: 'Yesterday',
       eyebrowByTone: {
         go: 'Green light',
         build: 'Building',
@@ -764,33 +724,16 @@ export const en = {
         above: 'Load above range',
       },
       // Said in place of the load line while a break has left nothing to read it against.
-      buildingBack: 'Building back - no reading yet',
-      // "Estimated" where the watch rates no load and the app did the arithmetic itself.
-      loadLine: (state: string, estimated: boolean) => (estimated ? `${state} · Estimated` : state),
+      buildingBack: 'Comeback',
       ctl: 'Fitness',
       atl: 'Fatigue',
-      // "↘ 2 this week" under a tile.
-      deltaWeek: (n: number, days: number) => (days === 7 ? `${n} this week` : `${n} in ${days} days`),
-      // The card's words when no written verdict is in yet, from the load itself.
-      fallback: {
-        // The headline follows the form state the status line names: "fresh" only when form is above +5.
-        below: (acute: number, lo: number, hi: number, fresh = false) => ({
-          headline: fresh ? 'You\u2019re fresh. Time to build again.' : 'Load is below range. Time to build again.',
-          body: `Load ${acute} has dipped below your ${lo}–${hi} safe range. Run today\u2019s session in full to bring it back up.`,
-        }),
-        in: (acute: number, lo: number, hi: number) => ({
-          headline: 'Load is right where it should be.',
-          body: `Load ${acute} sits inside your ${lo}–${hi} safe range. Keep to the plan.`,
-        }),
-        above: (acute: number, lo: number, hi: number) => ({
-          headline: 'Load is running above your safe range.',
-          body: `Load ${acute} is over your ${lo}–${hi} safe range. Keep today easy and let fatigue come down.`,
-        }),
-      },
+      // "↘ 2 in 7 days" under a tile: a rolling window, not the calendar week.
+      deltaWeek: (n: number, days: number) => `${n} in ${days} days`,
+      steady: (days: number) => `steady in ${days} days`,
     },
     stale: {
-      title: (hours: number) => `Watch data ${hours} h old`,
-      line: (when: string) => `Last sync ${when} · a run may be missing`,
+      title: (hours: number) => `No sync for ${hours} h`,
+      line: (when: string) => `${when.charAt(0).toUpperCase()}${when.slice(1)} · a run may be missing`,
       sync: 'Sync',
     },
     syncStatus: {
@@ -804,15 +747,22 @@ export const en = {
       stillRunning: 'Still syncing…',
       synced: (relative: string) => `Synced ${relative}`,
       justNow: 'just now',
-      minutesAgo: (m: number) => `${m}m ago`,
-      hoursAgo: (h: number) => `${h}h ago`,
+      minutesAgo: (m: number) => `${m} min ago`,
+      hoursAgo: (h: number) => `${h} h ago`,
       daysAgo: (d: number) => `${d}d ago`,
     },
     todayHero: {
       // The next-workout card: when, then the day.
-      today: 'Today',
       tomorrow: 'Tomorrow',
       hrCap: (bpm: number) => `≤ ${bpm}`,
+      // An easy session of run blocks split by walks, named for what it is: "Run/walk 4 × 6′".
+      runWalk: 'Run/walk',
+      restDay: 'Rest day',
+      // "No run today. Threshold tomorrow."
+      restLine: (session: string, when: string) => `No run today. ${session} ${when}.`,
+      restTomorrow: 'tomorrow',
+      restOn: (weekday: string) => `on ${weekday}`,
+      aRun: 'A run',
     },
     weeklyStreak: {
       // Each day's session by the coach's type, in the day's accessible name.
@@ -823,7 +773,7 @@ export const en = {
         long_run: 'Long run',
         tempo: 'Tempo',
         threshold: 'Threshold',
-        vo2max: 'VO₂ max',
+        vo2max: 'VO₂max',
         anaerobic: 'Anaerobic',
         sprint: 'Sprint',
         race: 'Race',
@@ -832,11 +782,58 @@ export const en = {
     },
     thisWeek: {
       title: 'This week',
-      // "load 456 · safe 462–750".
-      load: (acute: number, lo: number, hi: number) => `load ${acute} · safe ${lo}–${hi}`,
-      runsLeft: (n: number) => `${n} run${n !== 1 ? 's' : ''} left`,
-      missed: 'missed',
-      missedCount: (n: number) => `${n} missed`,
+      runs: (n: number) => `${n} run${n === 1 ? '' : 's'}`,
+    },
+    // The Load tab's coach read on Today, its status after "Coach read ·".
+    coachRead: {
+      state: {
+        spikeAndDip: 'load up, recovery down',
+        spike: 'load spiking',
+        dip: 'recovery dipping',
+        building: 'building',
+        below: 'load below range',
+        in: 'load in range',
+        above: 'load above range',
+        comeback: 'building back',
+        week: 'your week',
+      },
+      // Coming back from a break: what is going well, never the load.
+      comeback: {
+        fitness: (n: number) => `Fitness is up ${n} in 7 days. Keep to the plan's rhythm.`,
+        runs: (n: number) => `${n} runs this week: the consistency is there.`,
+        steady: 'Every run counts. Follow the plan at your own pace.',
+      },
+      drivers: 'What drove it',
+      metrics: 'Form, fitness and fatigue',
+      weekMetrics: 'Runs, distance and fitness this week',
+      runs: 'Runs',
+      km: 'Km',
+      runsPlanned: 'Planned',
+      kmPlanned: 'Km planned',
+      formAndLoad: 'Form and load',
+    },
+    latestRun: {
+      done: { today: 'Today · done ✓', yesterday: 'Yesterday · done ✓' },
+      day: { today: 'Today', yesterday: 'Yesterday' },
+    },
+    nextRow: {
+      hrCap: (bpm: number) => `HR ≤ ${bpm}`,
+    },
+    seeSteps: 'See the steps',
+    // The second athlete's Today: the session in minutes and effort words.
+    sessionFirst: {
+      eyebrow: 'Today’s session',
+      title: (minutes: number, name: string) => `${minutes} min ${name}`,
+      names: { easy: 'easy run', runWalk: 'run/walk' },
+      talkPace: 'At a pace you can talk',
+      about: (km: string) => `about ${km} km`,
+      steps: { warmup: 'warm-up', cooldown: 'cool-down' },
+      open: 'See the session',
+    },
+    returnCard: {
+      eyebrow: 'Your return · running non-stop',
+      done: (of: number) => `sessions done of ${of}`,
+      highlight: (when: string, what: string) => `${when}: ${what}.`,
     },
     celebration: {
       eyebrow: 'New personal record',
@@ -870,17 +867,16 @@ export const en = {
     cards: {
       period: {
         label: 'Period',
-        short: { '4w': '4W', '12w': '12W', '1y': '1Y' } as Record<string, string>,
+        button: (words: string) => `Period: ${words}`,
+        short: { '4w': '4 weeks', '12w': '12 weeks', '1y': '1 year' } as Record<string, string>,
         words: { '4w': '4 weeks', '12w': '12 weeks', '1y': 'a year' } as Record<string, string>,
         hours: (h: string) => `${h} h`,
       },
-      close: 'Close',
       today: 'Today',
       thisWeek: 'This week',
       scrubWeek: (date: string) => `Week of ${date}`,
       coachRead: {
-        // Each tab reads its own period and says which.
-        eyebrow: (span: string, tab: string) => `Coach read · ${span} · ${tab}`,
+        eyebrow: 'Coach read',
         why: 'Why',
         // Only a way to the plan: it is generated by the coach, never edited here.
         openPlan: 'Open plan',
@@ -891,6 +887,7 @@ export const en = {
         headline: {
           positive: 'Your load is turning into speed.',
           positiveSteadyLoad: (last: string) => `Speed has improved over ${last}.`,
+          easyFaster: (s: number, within: string) => `Your easy pace is ${s} s/km faster ${within}.`,
           // Names only the reads that slipped.
           cautionLoadUp: (slipped: string, plural: boolean) => `Load is up, but ${slipped} ${plural ? 'have' : 'has'} slipped.`,
           caution: (last: string) => `Speed has slipped over ${last}.`,
@@ -941,8 +938,9 @@ export const en = {
         // The Volume tab's read: the long run first, then the plan, then the average.
         volumeTab: {
           longRunOver: (n: number, of: number) => `Your long run was over 35% of its week in ${n} of ${of} weeks.`,
-          underPlan: (hit: number, of: number) => `On plan in only ${hit} of ${of} weeks.`,
-          onPlan: (hit: number, of: number) => `On plan in ${hit} of ${of} weeks.`,
+          // The card's stat already counts the weeks: the headline says what to do with them.
+          underPlan: 'Get back to the planned km each week before adding anything.',
+          onPlan: 'Keep running the weeks as the plan sets them.',
           average: (km: string) => `Averaging ${km} km a week.`,
           avgRow: (km: string, n: number) => `${km} km a week on average over ${n} finished week${n === 1 ? '' : 's'}.`,
           onPlanRow: (hit: number, of: number) => `${hit} of ${of} planned weeks at 90% of the plan or more.`,
@@ -961,6 +959,9 @@ export const en = {
           hardRow: (range: string) => `Hard time ${range} min a week.`,
           qualityRow: (avg: string) => `${avg} quality sessions a week on average.`,
           qualityPlanRow: (avg: string, asks: string) => `${avg} quality sessions a week, against ${asks} on the plan.`,
+          // The second athlete's read: where the time went, graded against no target.
+          timeIn: (time: string, zones: string) => `${time} in ${zones}`,
+          byZone: (parts: string) => `Over these weeks: ${parts}.`,
         },
       },
       form: {
@@ -969,24 +970,31 @@ export const en = {
         about: 'Form is fitness minus fatigue. Fitness is the 42-day average of your training load, fatigue the 7-day one. Below −10 you are carrying fatigue; above +5 you are fresh.',
         fitness: 'Fitness',
         fatigue: 'Fatigue',
-        legend: { fresh: 'Fresh', neutral: 'Neutral', tired: 'Tired' },
+        span: { '4w': '4 weeks', '12w': '12 weeks', '1y': '1 year' },
+        spanShort: { '4w': '4 wks', '12w': '12 wks', '1y': '1 yr' },
+        // Today's deltas are 7 days, so these name their window: "↗ 5 in 4 wks".
+        deltaIn: (span: string) => `in ${span}`,
+        // A comeback starts from zero: the change would equal the value, so it is dated instead.
+        sinceReturn: 'since your return',
       },
       // The Load tab's compact cards.
       loadCompact: {
         title: 'Load',
-        caption: '7-day vs 28-day',
+        caption: '7\u2011day vs 28\u2011day',
         safe: (lo: number, hi: number) => `safe ${lo}–${hi}`,
-        fitnessWeek: 'fitness / week',
+        // The window's change, the same one the Form card's fitness delta names.
+        fitnessIn: (span: string) => `fitness · ${span}`,
+        ratio: 'ratio',
         restingHr: 'Resting HR',
-        baseline: (side: 'low' | 'high' | null, lo: number, hi: number) =>
-          side === 'high' ? `above ${lo}–${hi} baseline` : side === 'low' ? `below ${lo}–${hi} baseline` : `inside ${lo}–${hi} baseline`,
+        sleep: 'Sleep',
+        hrv: 'HRV',
         ok: 'OK',
         check: 'Check',
+        short: 'Short',
       },
       loadTrend: {
         aboutEstimated: 'Your acute load: the last 7 days of training load, which the app works out from each run’s heart rate and time as your watch sends none, day by day (weekly averages on a year). The band is your safe range, 0.8–1.3 × your chronic 28-day load; days outside it are marked. The Load ratio under Injury risk is the last point divided by its chronic load.',
         about: 'Your acute load: the last 7 days of training load from your watch, day by day (weekly averages on a year). The band is your safe range, 0.8–1.3 × your chronic 28-day load; days outside it are marked. The Load ratio under Injury risk is the last point divided by its chronic load.',
-        ratioSafe: (lo: number, hi: number) => `ratio · safe ${lo}–${hi}`,
         span: (days: number) => (days < 14 ? (days === 1 ? '1 day' : `${days} days`) : Math.round(days / 7) === 1 ? '1 week' : `${Math.round(days / 7)} weeks`),
         // Today, or the period's last day once it is swiped back.
         today: 'today',
@@ -1011,43 +1019,46 @@ export const en = {
         about: "Your watch's training status: how your recent load compares with what your body is used to. Each cell is one day (one week on longer periods).",
         aboutEstimated: "Your watch rates no training status, so the app estimates one from your heart-rate load: how your recent load compares with what your body is used to. Each cell is one day (one week on longer periods).",
         sentenceToday: (count: number, days: number) => ` today, and on ${count} of the last ${days} days.`,
+        // Until today's status comes in with the watch's sync.
+        sentenceYesterday: (count: number, days: number) => ` yesterday, and on ${count} of the last ${days} days.`,
+        sentenceOnLive: (date: string, count: number, days: number) => ` on ${date}, and on ${count} of the last ${days} days.`,
         sentenceOn: (date: string, count: number, days: number) => ` on ${date}, and on ${count} of those ${days} days.`,
         days: (n: number) => `${n} d`,
       },
       summary: {
         vo2max: 'VO₂max',
-        threshold: 'Threshold pace',
+        threshold: 'Threshold',
         easyPace: 'Easy pace',
-        in12w: (delta: string) => `${delta} in 12 weeks`,
-        slower: (s: string) => `${s} slower`,
-        faster: (s: string) => `${s} faster`,
-        same: 'No change',
-        flat: (signed: string) => `${signed} · flat`,
+        vo2Change: (delta: string) => `${delta} · 12 wks`,
+        held: 'held',
         secs: (n: number) => `${n} s`,
       },
       predictions: {
         title: 'Race predictions',
         caption: (period: string) => `change in ${period}`,
         about: "The race times your watch predicts. The line under each is the period's trend, faster up.",
+        unlockLater: '10 km and longer show once you run 20 minutes without walking.',
         count: (n: number): string => (n === 4 ? 'All four' : n === 3 ? 'All three' : n === 2 ? 'Both' : 'It'),
-        slipped: (who: string, range: string, period: string) => `${who} slipped ${range} over ${period}.`,
-        improved: (who: string, range: string, period: string) => `${who} improved by ${range} over ${period}.`,
+        // The biggest change named, its figure in bold: "All four got faster; the half by 7:48."
+        improvedBy: (who: string, distance: string) => `${who} got faster; the ${distance.toLowerCase()} by `,
+        slippedBy: (who: string, distance: string) => `${who} slipped; the ${distance.toLowerCase()} by `,
+        someImprovedBy: (n: number, of: number, distance: string) => `${n} of ${of} got faster; the ${distance.toLowerCase()} by `,
+        someSlippedBy: (n: number, of: number, distance: string) => `${n} of ${of} slipped; the ${distance.toLowerCase()} by `,
+        oneImproved: (distance: string) => `The ${distance.toLowerCase()} got faster by `,
+        oneSlipped: (distance: string) => `The ${distance.toLowerCase()} slipped by `,
+        footnote: 'Higher line = faster',
         held: (who: string, period: string) => `${who} held over ${period}.`,
-        // Some moved, the others held: the held ones are grey on their rows.
-        someSlipped: (n: number, of: number, range: string, period: string) => `${n} of ${of} slipped ${range} over ${period}.`,
-        someImproved: (n: number, of: number, range: string, period: string) => `${n} of ${of} improved by ${range} over ${period}.`,
         mixed: (faster: number, of: number, period: string) => `${faster} of ${of} got faster over ${period}.`,
         // The gap to the goal race's target, its figure in bold.
         offTarget: (distance: string, gap: string, target: string) => [`The ${distance} is `, gap, ` off your ${target} target.`] as [string, string, string],
         onTarget: (distance: string, gap: string, target: string) => [`The ${distance} is `, gap, ` inside your ${target} target.`] as [string, string, string],
-        range: (lo: string, hi: string) => (lo === hi ? lo : `${lo}–${hi}`),
         race: (distance: string) => `${distance} race: `,
         inDays: (n: number) => (n <= 0 ? 'today' : n === 1 ? 'tomorrow' : `${n} days`),
       },
       paceTrend: {
         title: 'Pace trend',
         caption: 'weekly average · higher is faster',
-        about: 'The weekly average pace of your easy runs, and of the hard reps inside your workouts - the warm-up, the recoveries and the cool-down are left out. Faster is up.',
+        about: 'The weekly average pace of your easy runs, and of the hard reps inside your workouts – the warm-up, the recoveries and the cool-down are left out. Faster is up.',
         easyFaster: (s: string) => ['Easy runs got ', `${s}/km faster`, '.'] as [string, string, string],
         easySlower: (s: string) => ['Easy runs got ', `${s}/km slower`, '.'] as [string, string, string],
         easyHeld: ['Easy pace ', 'held', '.'] as [string, string, string],
@@ -1078,9 +1089,9 @@ export const en = {
       paceCurve: {
         title: 'Pace curve',
         caption: 'best pace for each duration',
-        about: "Your best pace for every duration from 30 seconds to 2 hours, in these weeks and in the weeks before, read from each run's full recording. Critical speed (CS) is fitted to the 3 to 20 minute bests as distance = CS x time + D': the fastest pace you can hold without tiring towards a stop, roughly what you could race for 30 to 40 minutes, usually a little faster than your threshold pace. D' is the distance you can run above it before you tire. It is only as good as your hardest efforts of 3 to 20 minutes: easy weeks read low.",
+        about: "Your best pace for every duration from 30 seconds to 2 hours, in these weeks and in the weeks before, read from each run's full recording. Critical speed (CS) is fitted to the 3 to 20 minute bests as distance = CS x time + D′: the fastest pace you can hold without tiring towards a stop, roughly what you could race for 30 to 40 minutes, usually a little faster than your threshold pace. D′ is the distance you can run above it before you tire. It is only as good as your hardest efforts of 3 to 20 minutes: easy weeks read low.",
         cs: 'Critical speed',
-        dPrime: (m: number) => `D' ${m} m`,
+        dPrime: (m: number) => `D′ ${m} m`,
         noThreshold: 'Fitted to your 3-20 min bests: roughly the pace you could hold for 30 to 40 minutes.',
         level: (pace: string) => ['Level with your threshold pace of ', pace, '.'] as [string, string, string],
         faster: (s: number, pace: string) => [`${s} s/km faster than your threshold pace of `, pace, ', where critical speed usually sits.'] as [string, string, string],
@@ -1102,7 +1113,7 @@ export const en = {
         little: 'Temperature has cost you little so far: under 5 s/km at the same heart rate.',
         noWarm: 'No easy runs above 20 °C yet to measure what heat costs you.',
         best: 'best',
-        noRuns: 'no runs',
+        noRunsIn: (bands: string[]) => `No easy run yet at ${new Intl.ListFormat('en', { type: 'disjunction' }).format(bands)}.`,
         plus: (s: number) => `+${s} s`,
         barKey: 'Longer bar: more s/km lost against your best band.',
         // "You're fastest at 15–20 °C. Below 5 °C costs 16 s/km, above 20 °C 14–15 s/km."
@@ -1117,8 +1128,8 @@ export const en = {
         thisWeek: 'This week',
         weekOf: (date: string) => `Week of ${date}`,
         onOrAbove: 'On plan',
-        // The week under way, its plan as a dashed outline.
-        planned: 'Planned',
+        // The week under way, dashed while it fills toward its plan.
+        planned: 'This week so far',
         belowPlan: 'Below plan',
         unplanned: 'Unplanned',
         // A week the plan asked for with nothing run against it.
@@ -1136,18 +1147,22 @@ export const en = {
       ytd: {
         // Its home is Goals: Volume keeps a row that opens it, in Goals' own words (goals.projection).
         title: 'Year to date',
-        shortOf: (km: string, goal: string) => `${km} km short of ${goal} at this pace`,
-        overOf: (km: string, goal: string) => `${km} km over ${goal} at this pace`,
+        onPaceFor: (km: string) => `on pace for ${km}`,
+        goal: (km: string) => `goal ${km}`,
       },
       longRun: {
         title: 'Long run share',
         // Across from the title: "3 of 11 weeks over".
         overOf: (n: number, of: number) => `${n} of ${of} week${of === 1 ? '' : 's'} over`,
+        // No week had the runs for the 35% rule to mean anything: two runs are each half the week.
+        noRule: (runs: number) => `35% rule from ${runs} runs a week`,
         about: "Each week's longest run. One run above 35% of the week's distance puts a lot of the week's load on a single day.",
       },
       easyHard: {
         title: 'Easy vs hard',
         caption: 'target 80 / 20',
+        // The second athlete's card describes the split and grades nothing.
+        captionNeutral: 'time by zone',
         about: 'Time in heart-rate zones over the period: easy (Z1-Z2) against everything harder. Most of it should be easy, with little in the moderate middle.',
         inRange: 'In range',
         tooModerate: 'Too much moderate',
@@ -1155,20 +1170,12 @@ export const en = {
         easy: 'Easy · Z1–Z2',
         moderate: 'Moderate · Z3',
         hard: 'Hard · Z4–Z5',
-        part: (h: string, pct: number) => `${h} h · ${pct}%`,
+        part: (time: string, pct: number) => `${time} · ${pct}%`,
       },
       zones: {
         title: 'Time in zones',
-        caption: 'hours per week',
+        caption: 'h per week',
         about: 'Hours in each heart-rate zone, week by week. The current week is lighter until it is done.',
-        // What changed, in order: the hours, how weekly time moved, then hard time.
-        summaryHours: (h: string) => `${h} h in all.`,
-        summaryTotal: { grew: ' Weekly time grew.', dropped: ' Weekly time dropped.', held: ' Weekly time held steady.' } as Record<string, string>,
-        summaryRecovered: (when: string, back: string) => ` Weekly time dropped ${when}, then climbed back from ${back}.`,
-        summaryHardUnder: (min: number) => ` Hard time stayed under ${min} min a week.`,
-        summaryHardRange: (range: string) => ` Hard time ranged ${range} min a week.`,
-        // "mid-August": a week placed in its month.
-        partOfMonth: (day: number, month: string) => `${day <= 10 ? 'early' : day <= 20 ? 'mid-' : 'late'}${day <= 10 || day > 20 ? ' ' : ''}${month}`,
       },
       quality: {
         title: 'Quality sessions',
@@ -1177,14 +1184,15 @@ export const en = {
         readout: (week: string, done: number, planned: number | null) =>
           planned === null ? `${week} · ${done} done, no plan` : `${week} · ${done} of ${planned} planned done`,
         // The dots say whether the plan was kept, not which kind of session it was.
-        done: 'Done',
+        done: 'Planned, done',
+        doneAll: 'Done',
         doneNoPlan: 'done',
-        extra: (n: number) => `${n} extra`,
-        plannedLegend: 'Planned',
+        plannedWord: 'planned',
+        extraWord: 'extra',
+        extraLegend: 'Extra',
+        plannedLegend: 'Still to run',
         missedCount: (n: number) => `${n} missed`,
         missed: 'Missed',
-        // "of 10 planned · 1 extra", grey beside "11 done".
-        ofPlanned: (n: number) => `of ${n} planned`,
       },
       zoneRanges: {
         title: 'Zone ranges',
@@ -1213,9 +1221,15 @@ export const en = {
         footnote: 'Duration-weighted average HR, easy vs workout runs. The bars under the lines are the felt temperature of the easy runs: heat alone raises heart rate.',
         felt: (range: string) => `Felt ${range}`,
         reading: {
-          down: (bpm: number) => `Easy-run heart rate is dropping - down ~${bpm} bpm, same effort for less strain, a sign of improving fitness.`,
-          up: (bpm: number) => `Easy-run heart rate is rising - up ~${bpm} bpm for the same effort, worth watching.`,
+          down: (bpm: number) => `Easy-run heart rate is dropping – down ~${bpm} bpm, same effort for less strain, a sign of improving fitness.`,
+          up: (bpm: number) => `Easy-run heart rate is rising – up ~${bpm} bpm for the same effort, worth watching.`,
           flat: 'Easy and workout heart rate are holding steady.',
+        },
+        // The second athlete's: her easy runs against her own earlier weeks, no verdict either way.
+        described: {
+          down: (bpm: number) => `On easy runs your heart rate is about ${bpm} bpm lower than at the start of the period.`,
+          up: (bpm: number) => `On easy runs your heart rate is about ${bpm} bpm higher than at the start of the period.`,
+          flat: 'On easy runs your heart rate is close to where it was at the start of the period.',
         },
       },
       runningForm: {
@@ -1251,8 +1265,11 @@ export const en = {
   },
 
   activities: {
+    // A watch-named easy run with its strides, as Plan writes the session: "Easy + 6 strides".
+    withStrides: (kind: string, n: number) => `${kind} + ${n} strides`,
+    pause: (months: string, year: string, count: number) => `Break · ${months} ${year} · ${count} month${count === 1 ? '' : 's'}`,
     // What the search reads: a run's name and notes, its weekday and date.
-    searchPlaceholder: 'Search runs, notes, dates…',
+    searchPlaceholder: 'Search runs',
     all: 'All',
     // The long run as its own filter row: a Base run the long-run rule picks out.
     longRun: 'Long run',
@@ -1272,7 +1289,7 @@ export const en = {
       ofRuns: (n: number, total: number) => `${n} of ${total} run${total === 1 ? '' : 's'}`,
     },
     // The page's two views, under the title.
-    view: { label: 'View', list: 'List', map: 'Map' },
+    view: { map: 'Map view', list: 'List', listLabel: 'Back to the list' },
     groups: { easy: 'Easy', workouts: 'Workouts', races: 'Races' },
     filter: {
       title: 'Filter & sort',
@@ -1307,7 +1324,7 @@ export const en = {
       fastest: 'Fastest',
     },
     row: {
-      rpeValue: (n: number) => `RPE ${n}`,
+      rpeValue: (n: number) => `Effort ${n}/10`,
     },
   },
 
@@ -1319,12 +1336,11 @@ export const en = {
     shareMenu: {
       share: 'Share',
       download: 'Download',
-      copy: 'Copy image',
+      copy: 'Copy',
       copied: 'Copied',
     },
     shareCard: {
       title: 'Share run',
-      close: 'Close',
       distance: 'Distance',
       pace: 'Pace',
       avgHr: 'Avg HR',
@@ -1340,31 +1356,74 @@ export const en = {
         dark: 'Dark',
         light: 'Light',
       },
-      inZone: (zone: number) => `in Z${zone}`,
+      inZone: (zone: string) => `in ${zone}`,
       // The headline of an easy run's zones, on a run without a written verdict: "100% easy · Z1–Z2".
       easyZones: (from: number, to: number) => `easy · Z${from}–Z${to}`,
       noZones: 'No heart-rate zones for this run',
-      // An interval session's headline, drawn in capitals: "REP PACE · 3 × 8′".
-      repPace: (count: number, length: string) => `Rep pace · ${count} × ${length}`,
+      // An interval session's headline, drawn in capitals; the title above already names the set.
+      repPace: 'Rep pace',
       target: (pace: string) => `target ${pace}`,
-      structure: (set: string, pace: string) => `${set} @ ${pace}`,
       rep: (n: number) => `Rep ${n}`,
+      // A rep's chip when four share the row.
+      repShort: (n: number) => `#${n}`,
       repRange: (fastest: string, slowest: string) => `Fastest ${fastest} · Slowest ${slowest}`,
       // The route's legend on an interval session: the reps are what it marks.
       repsLegend: 'Reps',
+      // The route's legend on an easy run that ended with strides.
+      stridesLegend: (n: number) => `${n} strides`,
       // The switch on an interval session: off, the card is an easy run's.
-      showReps: 'Rep pace',
+      showReps: 'Show rep pace',
+      // The switch on a run that set a record: off, the card is the run's own.
+      showRecord: 'Show record',
+      // A record's hero: "New 5 km record · first sub-20", then "−41 s on 20:37" beside its time.
+      newRecord: (distance: string) => `New ${distance} record`,
+      firstUnder: (mark: string) => `first sub-${mark}`,
+      recordGap: (gap: string, previous: string) => `${gap} on ${previous}`,
+      // The Route card's first stat on a record run.
+      recordStat: (distance: string) => `${distance} record`,
+      // The switch on the Photo card: the run's trace over the photo.
+      showRoute: 'Show route',
+      // The Stats card's trace of the run, over time.
+      traceHr: 'Heart rate',
+      tracePace: 'Pace',
+      traceTarget: 'Target',
+      traceAvgHr: (bpm: number) => `avg ${bpm} bpm`,
+      // The stat row's first cell on an interval session's Route card.
+      repPaceStat: 'Rep pace',
+      // The accent line under the header of an interval session: "9 s/km under target".
+      secPerKm: (n: number) => `${n} s/km`,
+      fasterThanTarget: (gap: string) => `Reps ${gap} faster than target`,
+      onTarget: 'on target',
+      formatTitle: 'Format',
+      formatLabels: {
+        image: 'Image',
+        video: 'Video',
+      },
+      // The card's frame: a feed post or a full-screen story.
+      sizeTitle: 'Size',
+      sizeLabels: {
+        portrait: '4:5',
+        story: '9:16',
+      },
+      shareVideo: 'Share video',
+      preparingVideo: (percent: number) => `Preparing video… ${percent} %`,
+      // The route video's legend while the run draws itself.
+      warmUp: 'Warm-up',
+      repOf: (n: number, count: number) => `Rep ${n} of ${count}`,
+      recovery: 'Recovery',
+      coolDown: 'Cool-down',
       photo: 'Photo',
       choosePhoto: 'Choose photo',
-      photoHint: 'This frame is the exact crop',
+      photoHint: 'The frame shows the final crop',
       replacePhoto: 'Replace photo',
     },
+    // Under the four figures; the distance, pace and heart rate take their unit.
     stats: {
-      distance: 'Distance',
-      duration: 'Time',
-      pace: 'Avg pace',
-      avgHr: 'Avg HR',
-      gap: (pace: string, climb: string) => ['Grade-adjusted ', pace, ` over ${climb} m of climbing`] as [string, string, string],
+      time: 'time',
+    },
+    reps: {
+      title: 'Reps',
+      hrCap: (bpm: number) => `HR cap ${bpm}`,
     },
     verdict: {
       headline: {
@@ -1372,12 +1431,8 @@ export const en = {
         neutral: (type: string) => `${type} logged`,
         caution: (type: string) => `Tough ${type}`,
       },
-      // The insight's eyebrow, in the verdict's status colour.
-      eyebrow: {
-        positive: 'Strong session',
-        neutral: 'Session logged',
-        caution: 'Tough session',
-      },
+      // The easy type's word inside a verdict: "Solid base", not "Solid easy".
+      easyType: 'base',
     },
     // Read-only: RPE comes from the watch, and the note is the one thing on an
     // activity the user writes.
@@ -1392,8 +1447,10 @@ export const en = {
     },
     tabs: {
       groupLabel: 'Activity sections',
-      overview: 'Overview',
+      reps: 'Reps',
       intervals: 'Splits',
+      zones: 'Zones',
+      efforts: 'Efforts',
       charts: 'Charts',
       dynamics: 'Dynamics',
     },
@@ -1404,7 +1461,7 @@ export const en = {
         '1k': '1 km',
         '5k': '5 km',
         '10k': '10 km',
-        half: 'Half marathon',
+        half: 'Half',
         marathon: 'Marathon',
       } as Record<string, string>,
       prBadge: 'PR',
@@ -1430,19 +1487,12 @@ export const en = {
       seeInCharts: 'See it in Charts ›',
     },
     pacePreview: {
-      title: 'Pace & heart rate',
-      openCharts: 'Charts',
-      pace: 'Pace',
-      hr: 'HR',
-      // Under the lines' left end; the right end is the run's distance.
-      start: 'Start',
+      title: 'Pace & HR',
     },
     dataQuality: {
       estimated: 'Estimated',
       hrUntrusted: {
         marked: 'HR unreliable · load from effort',
-        beforeReliable: 'HR before the strap · load from effort',
-        wrist: 'Wrist HR · load from effort',
       } satisfies Record<HrDistrust, string>,
     },
     similarRuns: {
@@ -1458,7 +1508,7 @@ export const en = {
       // The row that stands in for the card on Overview. Ranked by pace, so it
       // says pace; a run's total time is secondary.
       rowTitle: (rank: number, n: number) =>
-        rank === 1 ? `Same route · best pace of ${n}` : `Same route · ${ordinal(rank)}-best pace of ${n}`,
+        rank === 1 ? `Same route · best pace of ${n}` : `Same route · ${ordinal(rank)}\u2011best pace of ${n}`,
       rowDelta: (seconds: number) => `+${seconds} s/km vs your route best`,
       rowBest: 'Your best pace on this route',
     },
@@ -1497,9 +1547,9 @@ export const en = {
     shoe: {
       add: 'Add shoe',
       // One way out to the watch's own app; the brand lives in the URL alone.
-      changeInGarmin: (name: string) => `${name} - edit in your watch app`,
+      changeInGarmin: (name: string) => `${name} – edit in your watch app`,
       addInGarmin: 'Set the shoe in your watch app',
-      change: (name: string) => `${name} - change shoe`,
+      change: (name: string) => `${name} – change shoe`,
       sheetTitle: 'Shoe for this run',
       clearPick: 'Use the shoe from Garmin',
       countsAfterSync: 'The shoe’s mileage counts the change after the next sync.',
@@ -1553,8 +1603,6 @@ export const en = {
       max: 'max',
       bestSmoothed: 'best 30 s',
       pace: 'Pace',
-      gap: 'GAP',
-      gapReading: (pace: string) => `GAP ${pace}`,
       paceUnitHint: '/km, up = faster',
       paceZonesEstimated: 'Pace zones estimated by VDOT: the watch gives no current threshold pace.',
       elevation: 'Elevation',
@@ -1601,6 +1649,7 @@ export const en = {
       evenSplit: 'Even split',
       viewLabel: 'Splits by',
       bandLabel: (range: string) => `band ${range}`,
+      targetLabel: (range: string) => `target ${range}`,
       recoveryAvg: 'Recovery avg',
       // The run's own lap, when the watch typed it as a rep: an easy run before its strides.
       bodyLap: 'Run',
@@ -1608,6 +1657,7 @@ export const en = {
       average: 'Average',
       // The set's summary at the top of its card: three numbers, no sentence.
       inBandLabel: 'In band',
+      onTargetLabel: 'On target',
       spread: 'Spread',
       hrDrift: 'HR drift',
       cols: {
@@ -1642,10 +1692,12 @@ export const en = {
   goals: {
     // The hub row's name, so the row and the screen it opens agree.
     title: 'Goals & season',
-    // The compact top bar's, short enough to sit beside the ‹ 2026 › stepper.
+    // The page's large title, on one line beside the back button.
+    pageTitle: 'Goals',
+    // The compact top bar's title once the page scrolls.
     barTitle: 'Goals',
     empty: 'No goals configured yet.',
-    emptyHow: 'Set a distance for the year, target times and your races in Settings → Races & goals.',
+    emptyHow: 'Set a distance for the year, target times and your races.',
     emptyAction: 'Open Races & goals',
     noGoalYear: (year: number) => `No goal set for ${year}`,
     back: 'Progress',
@@ -1653,7 +1705,6 @@ export const en = {
     prevYear: 'Previous year',
     nextYear: 'Next year',
     // The stepper as a group, as the compact top bar names it.
-    yearStepper: 'Season year',
     // The year's card is "Distance goal"; the year stepper says which year.
     distanceGoal: 'Distance goal',
     ofKm: (goal: string) => `of ${goal} km`,
@@ -1669,31 +1720,19 @@ export const en = {
     emptyPbs: (year: number) => `No PBs for ${year} yet.`,
     projection: {
       projected: (km: string) => `Projected ${km} km`,
-      // Under the bar, then the verdict and what the goal needs.
-      projectedMark: (km: string) => `Projected ${km}`,
-      shortAtPace: (km: string) => `${km} km short at this pace.`,
-      overAtPace: (km: string) => `${km} km over at this pace.`,
-      onPace: 'On pace for the goal.',
-      needs: (needed: string, current: string) => `The goal needs ${needed} km a week; you’re averaging ${current}.`,
-      // What closes a shortfall; under the bar, what is left, or what a year over missed by.
-      closes: (needed: string, current: string) => `${needed} km a week closes it; you average ${current}.`,
-      toGo: (km: string) => `${km} km to go`,
-      finalShort: (km: string) => `${km} km short`,
+      // The captions under the goal card's three numbers; a year over says what it missed by.
+      toGo: 'km to go',
+      short: 'km short',
+      projectedCaption: 'projected',
+      weekly: 'km / wk vs needed',
     },
     monthlyVolume: {
       title: 'Monthly volume',
-      // The card's caption, its legend and the running month's pace.
-      target: (km: string) => `target ${km} km`,
-      // Where the plan sets each month's own target.
-      targetFromPlan: 'target from your plan',
-      hit: 'hit',
+      vsPlan: 'vs plan',
+      onPlan: 'months on plan',
+      hit: 'on plan',
       short: 'short',
-      running: (month: string, km: string, pace: string) => `${month} · ${km}, ${pace}`,
-      pace: {
-        ahead: 'ahead of pace',
-        on_track: 'on pace',
-        behind: 'behind pace',
-      },
+      running: 'this month',
       km: (actual: string, target: string) => `${actual} / ${target}`,
     },
     season: {
@@ -1718,25 +1757,64 @@ export const en = {
     },
   },
 
+  homeRuns: {
+    title: 'Home runs',
+    // The page's large title, on one line beside the back button.
+    pageTitle: 'Home runs',
+    back: 'Progress',
+    tileDetail: (runs: number, since: string) => `${runs} runs from your usual start since ${since}, replayed together`,
+    subtitle: (runs: number, since: string, place: string | null) => (place ? `${runs} runs from your usual start in ${place} · since ${since}` : `${runs} runs from your usual start · since ${since}`),
+    periods: 'Runs shown',
+    spots: 'Start points',
+    // The one menu over the replay: city, then year.
+    menu: 'Start and runs shown',
+    spot: (runs: number) => `${runs} runs`,
+    spotNamed: (place: string, runs: number) => `${place} · ${runs}`,
+    periodAll: 'All',
+    period: (label: string, runs: number) => `${label} · ${runs}`,
+    running: (n: number, of: number) => `${n} of ${of} still out`,
+    histogram: 'Runs finished, by duration',
+    elapsed: 'Elapsed',
+    minutes: (n: number) => `${n} min`,
+    finished: (n: number) => `${n} run${n === 1 ? '' : 's'} finished`,
+    canvasLabel: (runs: number) => `Replay of ${runs} runs leaving the same start at once`,
+    play: 'Play',
+    pause: 'Pause',
+    restart: 'Restart',
+    makeVideo: 'Make video',
+    making: (pct: string) => `Making video ${pct}`,
+    saveVideo: 'Save video',
+    videoFailed: 'The video could not be made on this browser.',
+    empty: 'Five runs from the same start, and they all replay here together.',
+  },
+
   allTime: {
     title: 'All time',
     back: 'Progress',
-    subtitle: (since: string, months: number) => `Since ${since} · ${months} month${months === 1 ? '' : 's'}`,
+    since: (month: string) => `Since ${month}`,
+    // Typed into athlete.json when the running goes back before the watch's history.
+    runningSince: (since: string, years: number, history: string) =>
+      `Running since ${since}${years > 0 ? ` · ${years} year${years === 1 ? '' : 's'}` : ''} · history from ${history}`,
     runs: 'runs',
     // Years compared by km a month, which is fair to a first year that started late.
     byYear: 'By year',
     perMonth: 'avg km / month',
     yearTotals: (km: string, runs: number) => `${km} km · ${runs} run${runs === 1 ? '' : 's'}`,
+    perWeek: (km: string) => `≈\u00a0${km}\u00a0km/week`,
     // A first year that started after January.
     fromMonth: (month: string) => `from ${month}`,
     yearLabel: (year: number, perMonth: string) => `${year}: ${perMonth} km a month`,
     monthly: 'Monthly km',
+    pause: 'break',
+    monthsRun: (n: number) => `over ${n} month${n === 1 ? '' : 's'} run`,
     best: (km: string, month: string) => `best ${km} · ${month}`,
+    // Done in ink, the projection in grey: a month under way is not its total yet.
+    soFar: (month: string, km: string) => `${month} · ${km} km so far`,
+    onPace: (km: string) => `on pace for ${km}`,
     longestRun: 'Longest run',
     biggestWeek: 'Biggest week',
-    // The label over each total, its unit inline.
-    distance: 'Distance',
-    time: 'Time',
+    // The caption under the hours.
+    time: 'time',
     hoursUnit: 'h',
     weekOf: (date: string) => `Week of ${date}`,
     // More than three years: the latest three, then the rest behind this row.
@@ -1744,30 +1822,26 @@ export const en = {
   },
 
   shoes: {
-    defaultShoe: {
-      label: 'Default shoe',
-      none: 'None',
-      hint: 'Counts every run Garmin gives no shoe, from the pair’s first use. Mileage follows after the next sync.',
-      saved: 'Saved. Mileage updates after the next sync.',
-    },
     listCheckedAt: (date: string) => `Shoe list last refreshed from Garmin on ${date}`,
-    tracked: (km: string) => `${km} km tracked`,
-    addLabel: 'Add a pair in your watch app',
+    // The gap is what All time counts beyond the shoes: runs Garmin gave no shoe.
+    tracked: (km: string, without: string | null) => (without ? `${km} km on shoes (${without} km without a shoe)` : `${km} km on shoes`),
     edit: 'Edit shoe',
     editLabel: 'Edit in your watch app',
-    inRotation: (n: number) => `In rotation · ${n}`,
-    retiredSection: (n: number) => `Retired · ${n}`,
+    inRotation: 'In rotation',
+    retiredSection: 'Retired',
+    // Under the rotation, once every pair shares its limit and its tick.
+    tickFootnote: (life: string, tick: string) => `Life ${life} km · tick at ${tick}, where a pair leaves workouts`,
     kmLeftShort: 'km left',
     ofLimit: (limit: string) => `of ${limit} km`,
     lastRun: (date: string) => `last ${date}`,
     runs: (n: number) => `${n} run${n === 1 ? '' : 's'}`,
     overLimit: 'Over limit, consider retiring',
     since: (brand: string, month: string) => `${brand} · since ${month}`,
-    roles: { daily: 'daily trainer', workouts: 'workouts', intervals: 'intervals', races: 'races' },
+    roles: { workouts: 'workouts', intervals: 'intervals', races: 'races' },
     shareOfDistance: 'share of distance',
     easy: 'Easy',
     // One row of four in the km card: short labels.
-    heroStats: { runs: 'Runs', avgDistance: 'Avg', avgPace: 'Pace', avgHr: 'HR' },
+    heroStats: { runs: 'Runs', avgDistance: 'Avg', avgPace: 'Avg pace', avgHr: 'Avg HR' },
     lastRuns: 'Last runs',
     neverUsed: 'Never used',
     // Both numbers arrive formatted (formatKm), so 1,375 has its separator.
@@ -1789,7 +1863,7 @@ export const en = {
     },
     comparison: {
       title: 'Compare two pairs',
-      subtitle: 'Pace, HR and session mix side by side',
+      subtitle: 'Pace, HR and session mix',
       change: 'Change',
       changeLabel: 'Change which pairs are compared',
       pickHint: 'Pick two pairs — a new pick replaces the older one',
@@ -1798,7 +1872,7 @@ export const en = {
       delta: 'Δ',
       same: 'same',
       beyondNoise: (metrics: string) => `${metrics} differ beyond measurement noise; the rest is the same runner.`,
-      noneBeyondNoise: 'Nothing here differs beyond measurement noise - the rest is the same runner.',
+      noneBeyondNoise: 'Nothing here differs beyond measurement noise – the rest is the same runner.',
       // Names which pair falls short: "too few runs" alone leaves the reader guessing which column.
       tooFewRunsShoe: (name: string, count: number) => `${name} has ${count} run${count === 1 ? '' : 's'}`,
       tooFewRuns: (shoes: string, minRuns: number) => `${shoes} – form averages need about ${minRuns}.`,
@@ -1872,15 +1946,30 @@ export const en = {
   profile: {
     // The hub: the year so far, then one row per sub-page with its status.
     hub: {
-      // The year card is the way into Goals, not a second copy of its chart.
-      goalsSeason: 'Goals & season',
-      streakOf: (target: number) => `week streak · ${target}+ runs`,
-      runsThisWeek: (runs: number, target: number) => `${runs} of ${target} this week`,
+      goals: 'Goals',
+      groupSeason: 'This season',
+      groupYou: 'You',
+      groupGear: 'Gear & totals',
+      better: (n: number) => `${n} better`,
+      checkpointWeek: (week: number) => `week ${week} of 12`,
+      lastOn: (date: string) => `last ${date}`,
+      // The return row: the longest non-stop run since the break, and the next step of 10, 20, 30 or 40 minutes.
+      comebackValue: (minutes: number) => `${minutes} min non-stop`,
+      comebackNext: (minutes: number) => `next: ${minutes} min`,
+      comebackDone: 'step reached',
+      streakWeeks: (weeks: number) => `${weeks} week${weeks === 1 ? '' : 's'}`,
+      noStreakShort: 'no streak yet',
+      recordCount: (n: number) => `${n} distance${n === 1 ? '' : 's'}`,
+      exploredIn: (place: string) => `Explored · ${place}`,
+      // English keeps "week streak" for any count; French needs it to pluralise.
+      streakOf: (weeks: number, target: number) => `week streak · ${target}+ runs`,
+      noStreak: (target: number) => `No streak yet · ${target}+ runs`,
+      runsThisWeek: (runs: number) => `${runs} run${runs === 1 ? '' : 's'} this week`,
+      targetThisWeek: (target: number) => `${target} to run this week`,
       records: 'Records',
       recordLabels: { '1k': '1 km', '5k': '5 km', '10k': '10 km', half: 'Half' } as Record<string, string>,
       // The record set most recently, tagged while it is new.
       newRecord: 'NEW',
-      newRecordLabel: 'new record',
       shoes: 'Shoes',
       consistency: 'Consistency',
       settings: 'Settings',
@@ -1890,6 +1979,7 @@ export const en = {
       inDays: (days: number): string => (days <= 0 ? 'today' : days === 1 ? 'tomorrow' : `in ${days} days`),
       // Under the race card's time.
       predictedShort: 'predicted',
+      predictedTarget: (target: string) => `predicted · target ${target}`,
       targetShort: 'target',
       // The Goals card's verdict, across from the km.
       shortAtPace: (km: string) => `${km} km short at this pace`,
@@ -1897,17 +1987,19 @@ export const en = {
       noRace: 'No race planned',
       // The race card's stand-in while no race is planned: the coach's block.
       currentBlock: 'Current block',
-      blockWeek: (week: number, total: number) => `Week ${week} of ${total}`,
-      blockSessions: (done: number, planned: number) => `${done} of ${planned} sessions done`,
+      blockWeek: (week: number, total: number) => `Block week ${week} of ${total}`,
+      blockSessions: (done: number, planned: number) => (done === 0 ? `${planned} sessions planned` : `${done} of ${planned} sessions done`),
       // The year card without a goal: it opens the years, not an empty Goals.
       thisYear: 'This year',
       athleteZones: 'Athlete & zones',
-      athleteZonesDetail: 'Heart-rate and pace zones, VO₂ max',
+      athleteZonesDetail: 'Heart-rate and pace zones, VO₂max',
+      analytics: 'Analytics',
+      analyticsValue: 'Pace, zones',
       noRecords: 'No records yet',
       onPace: 'On pace for the goal.',
       // The tiles under the records.
-      vo2max: 'VO₂ max',
-      vo2Delta: (delta: string) => `${delta} in 12 wk`,
+      vo2max: 'VO₂max',
+      vo2Delta: (delta: string) => `${delta} in 12 weeks`,
       allPairs: 'All pairs',
       since: (date: string) => `since ${date}`,
       distance: 'Distance',
@@ -1917,18 +2009,18 @@ export const en = {
       openYears: 'Kilometres by year',
       // The Explored card: how much of the home area has been run, and the next quartier to run.
       explored: 'Explored',
-      exploredComplete: (done: number, total: number) => `${done} of ${total} quartier${total === 1 ? '' : 's'} complete`,
       // "Next: Borny · 12%", the name in ink. `pct` is formatted ("12%").
       exploredNext: (name: string, pct: string) => ({ lead: 'Next: ', name, tail: ` · ${pct}` }),
-      exploredAllComplete: (total: number) => (total === 1 ? 'Your quartier is complete' : `All ${total} quartiers complete`),
+      exploredAllComplete: (total: number) => (total === 1 ? 'Your district is complete' : `All ${total} districts complete`),
     },
     hero: {
       namePlaceholder: 'Your name',
     },
     milestones: {
       distanceTier: (km: string) => `${km} km this year`,
-      streak: (weeks: number) => `${weeks}-week active streak`,
-      streakDetail: 'Still going · a run logged every week since',
+      // Not the weekly-target streak Consistency and the hub count: any run keeps it.
+      streak: (weeks: number) => `${weeks} active weeks in a row`,
+      streakDetail: (since: string) => `Still going · a run logged every week since ${since}`,
       record: (label: string) => `${label} record`,
       firstActivity: 'First step',
       firstActivityDetail: (km: string) => `Where it all began · ${km} km`,
@@ -1942,48 +2034,54 @@ export const en = {
     },
     trainingZones: {
       title: 'Training zones',
-      viewLabel: 'Time in zones over',
-      week: '1W',
-      fourWeeks: '4W',
-      weekSpoken: 'This week',
-      fourWeeksSpoken: 'Last 4 weeks',
-      columnZone: 'Zone',
-      columnPace: 'Pace /km',
-      columnHr: 'Heart rate',
-      columnHrShort: 'HR',
-      columnTime: 'Time',
-      noSessionsThisWeek: 'No sessions logged yet.',
-      noSessionsRecent: 'No sessions logged in these 4 weeks.',
-      // The headline, "Hard 4% · in range": Analytics > Intensity's verdict, lower case after the dot.
-      hard: (pct: string) => `Hard ${pct}`,
-      verdict: { inRange: 'in range', tooModerate: 'too much moderate', tooHard: 'too much hard' },
-      // The verdict's own target, Analytics' 80/20 (see intensityMix).
-      totalLine: (duration: string) => `${duration} total · aim for 80 / 20`,
-      soFar: 'this week so far',
+      fromThreshold: (bpm: number) => `from threshold HR ${bpm}`,
+      fromMax: (bpm: number) => `from max HR ${bpm}`,
+      hrOnly: 'Heart-rate zones only: on run/walk, pace does not say the effort.',
+      timeInZones: 'Time in zones · Analytics',
       estimatedPaces: (effort: string, date: string) => `Paces estimated by VDOT from your ${effort} on ${date}: the watch gives no current threshold pace.`,
     },
   },
 
   records: {
     distances: {
-      '1k': '1K',
-      '1mile': '1 Mile',
-      '5k': '5K',
-      '10k': '10K',
+      '1k': '1 km',
+      '1mile': '1 mile',
+      '5k': '5 km',
+      '10k': '10 km',
       half: 'Half',
       marathon: 'Marathon',
-      longest: 'Longest Run',
+      longest: 'Longest run',
     } as Record<string, string>,
     /** A shorter name for a record on a run's row badge, where the run's own name must fit beside it. */
-    badgeLabels: { longest: 'Longest Run' } as Record<string, string>,
+    badgeLabels: { longest: 'Longest run' } as Record<string, string>,
     raceTag: 'race',
-    trainingTag: 'training',
+    vdotProfile: {
+      title: 'Speed vs endurance',
+      aria: (rows: string) => `VDOT by distance: ${rows}`,
+      leadSpeed: (gap: number) => `Your short records lead by ${gap} VDOT: endurance is where the time is.`,
+      leadEndurance: (gap: number) => `Your long records lead by ${gap} VDOT: speed is where the time is.`,
+      // Old enough that the gap may be a race not run rather than a weakness.
+      leadSpeedStale: (gap: number, labels: string[]) =>
+        `Your short records lead by ${gap} VDOT, but your ${new Intl.ListFormat('en', { type: 'conjunction' }).format(labels)} ${labels.length === 1 ? 'is' : 'are'} over six months old: endurance may be the gap, or a race not run yet.`,
+      leadEnduranceStale: (gap: number, labels: string[]) =>
+        `Your long records lead by ${gap} VDOT, but your ${new Intl.ListFormat('en', { type: 'conjunction' }).format(labels)} ${labels.length === 1 ? 'is' : 'are'} over six months old: speed may be the gap, or a race not run yet.`,
+      even: 'Your records sit level with each other, short and long.',
+      shortOnly: 'No record from 10 km up yet to set your speed against.',
+      longOnly: 'No record up to 5 km yet to set your endurance against.',
+      worthTitle: (label: string) => `At your ${label} level`,
+      now: 'Now',
+      worth: 'Daniels',
+      note: "Records from the mile up. VDOT and times from Daniels' tables; the predictions above are Garmin's own.",
+    },
     segmented: {
-      best: 'Best times',
+      best: 'Times',
       milestones: 'Milestones',
       routes: 'Routes',
     },
     recurring: {
+      runWalk: 'run/walk session',
+      vsRunWalkBest: 'vs your best run/walk',
+      equalBest: 'level with it',
       showAll: (n: number) => `Show all ${n} routes`,
       runCount: (n: number) => `${n} run${n === 1 ? '' : 's'}`,
       // What a bar is: one bar per run, the last six.
@@ -2008,17 +2106,13 @@ export const en = {
       // Runs or km, the unit the milestone's own title already names.
       toGo: (n: string) => `${n} to go`,
     },
-    noRecordYet: 'No record yet',
-    cols: { distance: 'Distance', best: 'Best', predicted: 'Predicted' },
+    cols: { distance: 'Distance', best: 'Best', predicted: 'Predicted', gap: 'To gain' },
     // A gap under a minute: "5s".
-    gapSeconds: (s: number) => `${s}s`,
-    faster: (gap: string) => `${gap} faster`,
-    slower: (gap: string) => `${gap} slower`,
-    // The prediction is the best to the second: run already at potential.
-    atPotential: 'at potential',
+    gapSeconds: (s: number) => `${s} s`,
     allEfforts: (distance: string) => `All ${distance} efforts ›`,
     topEfforts: (n: number, distance: string) => `Top ${n} ${distance} efforts ›`,
-    findRace: (distance: string) => `Find a ${distance.toLowerCase()} ›`,
+    missing: (distances: string[], link: boolean) =>
+      `No record yet over ${distances.slice(0, 3).join(', ')}${distances.length > 3 ? '…' : ''}${link ? ' ›' : ''}`,
   },
 
   // Progress since the end of the latest long break in athlete.json (trainingBreaks).
@@ -2040,6 +2134,7 @@ export const en = {
     runningPerWeek: 'Minutes running per week',
     // A bar's label: the week's Monday.
     weekOf: (date: string) => `Week of ${date}`,
+    thisWeek: 'this wk',
     minutes: (n: number) => `${n} min`,
     nothingYet: 'No run since the return yet.',
     celebration: 'Since your return',
@@ -2056,26 +2151,26 @@ export const en = {
   // The pushes the phone shows outside the app. Numbers arrive formatted, so the
   // decimal follows the locale.
   notifications: {
-    restDay: { title: 'Rest day', body: 'No session scheduled today - recovery day.' },
+    restDay: { title: 'Rest day', body: 'No session scheduled today – recovery day.' },
     todaySession: {
       title: "Today's session",
       body: (name: string, detail: string | null) => (detail ? `${name} (${detail})` : name),
     },
     newPr: {
       title: (label: string) => `New PR: ${label}`,
-      body: (time: string) => `${time} - new personal best!`,
+      body: (time: string) => `${time} – new personal best!`,
     },
     shoeWear: {
       title: (name: string) => `Shoe wear alert: ${name}`,
-      body: (km: string, threshold: string) => `${km} km - past its ${threshold} km alert threshold`,
+      body: (km: string, threshold: string) => `${km} km – past its ${threshold} km alert threshold`,
     },
     overreaching: {
       title: 'Overreaching risk detected',
-      body: (tsb: string, acwr: string | null) => `Form (TSB) ${tsb}${acwr ? `, ACWR ${acwr}` : ''} - high training risk, consider recovery.`,
+      body: (tsb: string, acwr: string | null) => `Form (TSB) ${tsb}${acwr ? `, ACWR ${acwr}` : ''} – high training risk, consider recovery.`,
     },
     staleSync: {
       title: 'No data synced in a while',
-      body: (hours: number) => `Your last sync was ${hours}h ago - check that sync is still running.`,
+      body: (hours: number) => `Your last sync was ${hours} h ago – check that sync is still running.`,
     },
     newActivity: { title: (name: string) => `New activity: ${name}` },
     // The focus is never cut: iOS truncates the unexpanded notification, and expanding it must show the whole sentence.
@@ -2125,7 +2220,7 @@ export const en = {
     },
     exploreComplete: {
       title: (name: string) => `${name} explored`,
-      body: (pct: string, done: number, total: number) => `${pct} of its streets run. ${done} of ${total} quartiers complete.`,
+      body: (pct: string, done: number, total: number) => `${pct} of its streets run. ${done} of ${total} districts complete.`,
     },
     aiIdle: {
       title: (nights: number) => `No AI copy written for ${nights} nights`,
@@ -2159,30 +2254,29 @@ export const en = {
     estimatedBy: (effort: string, date: string) => `Estimated by VDOT from your ${effort} on ${date}: Garmin gives no current prediction.`,
     target: 'Target',
     best: 'Best',
-    standTitle: 'Where you stand',
-    toFind: (gap: string) => `${gap} to find.`,
-    inHand: (gap: string) => `${gap} in hand.`,
-    perWeek: (seconds: number, weeks: number) => (weeks === 1 ? `About ${seconds} s in the week left.` : `About ${seconds} s a week over the ${weeks} weeks left.`),
-    trendTitle: 'Prediction, last 12 weeks',
-    trendTitleEstimated: 'Estimate, last 12 weeks',
-    trendChange: (change: string, weeks: number, perWeek: string | null) =>
-      `${change} in ${weeks} week${weeks === 1 ? '' : 's'}${perWeek ? `, ${perWeek} a week` : ''}.`,
-    trendFlat: (weeks: number) => `Unchanged in ${weeks} week${weeks === 1 ? '' : 's'}.`,
+    // The word after the big time.
+    predictedCaption: 'predicted',
+    estimatedCaption: 'estimated',
+    toFind: (gap: string) => `${gap} to find`,
+    inHand: (gap: string) => `${gap} inside target`,
+    daysLeft: (days: number) => `${days} day${days === 1 ? '' : 's'}`,
+    trendIn: (weeks: number) => `in ${weeks} week${weeks === 1 ? '' : 's'}`,
+    trendFlat: (weeks: number) => `Unchanged in ${weeks} week${weeks === 1 ? '' : 's'}`,
+    trendLabel: (change: string, weeks: number) => `Prediction over ${weeks} week${weeks === 1 ? '' : 's'}: ${change}`,
+    scaleLabel: (points: string) => `Scale: ${points}`,
     pacingTitle: 'Pacing',
     pacingCaption: 'Even pace: the clock at each split if you hold one pace.',
     split: 'Split',
     pace: 'Pace',
     finish: 'Finish',
-    none: 'No race coming up. Add one in Garmin Connect and it shows here after the next sync.',
+    title: 'Race',
+    noneTitle: 'No race planned',
+    none: 'Add it in Garmin Connect or here: your prediction and target pace show after the sync.',
     // Form (fitness minus fatigue) carried to race day by the sessions planned before it.
     formTitle: 'Form on race day',
     formToday: (tsb: string) => `Today ${tsb}.`,
     formCaption: 'Projected from the sessions planned up to the race, at the load your runs of each type carry.',
     formRaceDay: 'Race day',
-    formShortHistory: (days: number, needed: number) =>
-      `Not enough running yet to forecast it: fitness reads ${needed} days of training, ${days} so far since the start or the last long break.`,
-    formNoPlan: 'No sessions planned up to the race yet, so there is nothing to forecast it from.',
-    formPlanShort: (date: string) => `The plan stops on ${date}: the forecast waits for sessions up to the race week.`,
   },
 
   nextRace: {
@@ -2195,16 +2289,17 @@ export const en = {
 
   // The 12-week checkpoint: one cycle set against the 12 weeks before it.
   checkpoint: {
-    title: '12-week checkpoint',
-    cycle: (n: number) => `Cycle ${n}`,
+    title: '12\u2011week checkpoint',
+    // The page's large title, on one line beside the back button.
+    pageTitle: 'Checkpoint',
     lastWeeks: 'Last 12 weeks',
-    against: (current: string, previous: string) => `${current} vs ${previous}`,
+    againstBefore: (range: string) => `vs the 12 weeks before · ${range.replace(/ /g, '\u00a0')}`,
     weekOf: (week: number) => `Week ${week} of 12`,
-    complete: (n: number) => `Cycle ${n} complete`,
+    complete: '12 weeks complete',
     dueIn: (date: string, days: number) =>
       days <= 0 ? 'Checkpoint today' : days === 1 ? 'Checkpoint tomorrow' : days < 14 ? `Checkpoint ${date} · in ${days} days` : `Checkpoint ${date} · in ${Math.round(days / 7)} weeks`,
     reached: (date: string) => `Checkpoint ${date}`,
-    nextBegan: (n: number, date: string) => `Cycle ${n} began ${date}; it takes over here next week.`,
+    nextBegan: (date: string) => `The next 12 weeks began ${date}; they take over here next week.`,
     rolling: 'No coach plan to count cycles from, so this sets your last 12 full weeks against the 12 before them.',
     tooEarly: 'No week of this cycle is over yet: the weekly figures start on Monday.',
     better: (n: number) => `${n} better`,
@@ -2214,11 +2309,12 @@ export const en = {
     perWeek: 'per week',
     vs: (value: string) => `vs ${value}`,
     notEnough: 'Not enough data',
-    nothingBefore: 'None before',
+    nothingBefore: 'first cycle',
+    startingPoint: 'Your starting point: these values are compared at the checkpoint.',
     lastReading: (date: string) => `Last reading ${date}`,
     soFar: (minutes: number, sessions: number) => `${minutes} min in ${sessions} session${sessions === 1 ? '' : 's'} so far`,
-    noCheck: 'No check this cycle',
-    vdot: (value: string) => `VDOT ${value}`,
+    noCheck: 'No 5K check this cycle',
+    lastCheck: (date: string, time: string) => `last check ${date}: ${time} for 5 km`,
     sections: {
       volume: {
         title: 'Volume',
@@ -2226,7 +2322,7 @@ export const en = {
       },
       threshold: {
         title: 'Controlled threshold',
-        about: 'Time in the repetitions of your controlled threshold sessions, read from each run’s laps, and the pace guide each repetition length was run to. The heart-rate ceiling stays put, so a faster guide under it is the progress.',
+        about: 'Time in the repetitions of your controlled threshold sessions, read from each run’s laps, and the pace target each repetition length was run to. The heart-rate ceiling stays put, so a faster target under it is the progress.',
       },
       efficiency: {
         title: 'Aerobic efficiency',
@@ -2234,7 +2330,7 @@ export const en = {
       },
       markers: {
         title: 'Fitness markers',
-        about: 'The latest 5K check of each cycle, a 5K race or a time trial, with the VDOT it implies, and Garmin’s VO₂max and threshold estimates as they stood at the end of each cycle. Threshold HR has no better direction, so it is shown but not scored.',
+        about: 'The latest 5K check of each cycle, a 5K race or a time trial, and Garmin’s VO₂max and threshold estimates as they stood at the end of each cycle. Threshold HR has no better direction, so it is shown but not scored.',
       },
       recovery: {
         title: 'Recovery and load',
@@ -2245,7 +2341,7 @@ export const en = {
       distance: 'Distance per week',
       runs: 'Runs per week',
       thresholdTime: 'Time in reps per week',
-      guide: { long: 'Pace guide · long reps', medium: 'Pace guide · medium reps', short: 'Pace guide · short reps' },
+      guide: { long: 'Pace target · long reps', medium: 'Pace target · medium reps', short: 'Pace target · short reps' },
       efficiency: 'Efficiency, heat-adjusted',
       easyHr: (pace: string) => `Easy HR at ${pace} /km`,
       easyHrNoPace: 'Easy HR at a set pace',
@@ -2258,9 +2354,39 @@ export const en = {
       fitnessToday: 'Fitness today',
     },
     units: { runs: 'runs', perBeat: 'm/beat' },
+    // The cycle told as cards tapped through, the rows behind the last one.
+    story: {
+      cardOf: (n: number, total: number) => `Card ${n} of ${total}`,
+      top: (week: number) => `Checkpoint · week ${week} of 12`,
+      topRolling: 'Checkpoint · last 12 weeks',
+      where: 'Where you are',
+      speed: 'Speed',
+      volume: 'Volume',
+      threshold: 'Threshold work',
+      next: 'What’s next',
+      weekOf: (week: number) => `Week ${week} of 12.`,
+      lastWeeks: 'Your last 12 weeks.',
+      fiveK: (change: string, faster: boolean) => `Your 5K check came in ${change} ${faster ? 'faster' : 'slower'}.`,
+      fiveKLevel: 'Your 5K check came in level.',
+      fiveKOnly: (time: string) => `Your 5K check: ${time}.`,
+      markers: 'Your fitness markers.',
+      bestFiveK: 'Your best 5 km yet.',
+      bestFiveKSince: (month: string) => `Your best 5 km since ${month}.`,
+      bestFiveKRow: (date: string) => `Best 5 km · ${date}`,
+      easyPace: 'Easy pace',
+      kmWeek: (km: string) => `${km} km a week.`,
+      kmWeekAgainst: (km: string, before: string) => `${km} km a week, against ${before}.`,
+      thresholdWeek: (minutes: string) => `${minutes} min in threshold reps a week.`,
+      weeksLeft: (weeks: number) => (weeks <= 1 ? 'One week to go.' : `${weeks} weeks to go.`),
+      complete: '12 weeks done.',
+      tapFor: (next: string) => `Tap for ${next} ›`,
+      tapNames: { where: 'where you are', speed: 'speed', volume: 'volume', threshold: 'threshold work', next: 'what’s next' } as Record<string, string>,
+      details: 'See the details',
+      share: 'Share',
+    },
     tile: {
-      inProgress: (week: number, date: string) => `Week ${week} of 12 · checkpoint ${date}`,
-      complete: (n: number) => `Cycle ${n} complete: time to review it`,
+      inProgress: (week: number, date: string) => `12-week cycle · week ${week} · checkpoint ${date}`,
+      complete: '12 weeks complete: time to review them',
       rolling: 'Your last 12 weeks against the 12 before',
     },
   },
@@ -2282,11 +2408,11 @@ export const en = {
       },
       threshold: {
         label: 'Threshold',
-        shortDesc: 'Comfortably hard - T pace',
+        shortDesc: 'Comfortably hard – T pace',
       },
       vo2max: {
         label: 'VO2max',
-        shortDesc: '5K race effort - I pace',
+        shortDesc: '5K race effort – I pace',
       },
     },
   },
@@ -2321,17 +2447,14 @@ export const en = {
 
   plan: {
     today: 'Today',
-    // Under the day card.
-    nextKeySession: 'Next key session',
     prevPeriod: 'Previous',
     nextPeriod: 'Next',
     weekdays: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
-    switcher: { week: 'Week', month: 'Month' },
     easyEffortLabel: 'Z2 easy',
     openPlanner: 'Open the weekly planner',
     // One reading of a session for Today, Plan and the bar (workoutSummary).
     session: {
-      stridesTitle: (bodyMin: number, reps: number, rep: string) => `Easy ${bodyMin} min + ${reps} × ${rep} strides`,
+      stridesTitle: (bodyMin: number, reps: number, rep: string) => `Easy run ${bodyMin} min + ${reps} × ${rep} strides`,
       seconds: (s: number) => `${s}s`,
       withRecovery: (reps: string, recovery: string) => `${reps} · ${recovery} rec`,
       repsOnly: (n: number) => `${n} reps`,
@@ -2339,28 +2462,23 @@ export const en = {
       easyPace: (range: string) => `easy target ${range}`,
       stridesPace: (pace: string) => `strides ${pace}`,
       targetPace: (range: string) => `target ${range}`,
-      // A one-step session's targets, listed rather than drawn.
-      paceTarget: 'Pace',
-      hrTarget: 'Heart rate',
-      hrTargetZone: (zone: number) => `Heart rate · Z${zone}`,
-      hrCap: (bpm: number) => `≤ ${bpm}`,
       // Opens the map's route generator with the session's distance.
       findRoute: 'Find a route',
     },
-    // The rest day on one line, then the week's sessions still to come.
-    restCard: {
-      eyebrow: 'Rest',
-      title: 'Rest day',
-      next: (weekday: string) => `Next: ${weekday}`,
-      finishedEyebrow: 'Block finished',
-      finished: (done: number, total: number) => `${done} of ${total} sessions`,
-    },
-    comingUp: {
-      title: 'Coming up',
-      hint: 'tap to open',
+    // The session sheet's coach's note: words that stay off the watch.
+    coachNotes: {
+      step: {
+        warmup: 'Warm-up',
+        main: 'Main set',
+        eachRep: 'Each rep',
+        recovery: 'Recovery',
+        strides: 'Strides',
+        cooldown: 'Cool-down',
+      },
     },
     // Plan's week: the phase card, the week row, the selected day.
-    kinds: { easy: 'Easy', long: 'Long run' },
+    // One form for both, as a session's name reads: "Easy run" beside "Long run".
+    kinds: { easy: 'Easy run', long: 'Long run' },
     typeLetters: {
       easy: 'E',
       long: 'L',
@@ -2373,11 +2491,14 @@ export const en = {
       Race: 'R',
     } as Record<string, string>,
     phase: {
-      weekOf: (total: number) => ({ before: 'Week', after: `of ${total}` }),
+      weekOf: (total: number) => ({ before: 'Block week', after: `of ${total}` }),
+      checkpoint: (week: number, date: string) => `12-week cycle · week ${week} · checkpoint ${date}`,
+      // The part week before a block's first Monday.
+      leadIn: 'Lead-in week',
       generalShort: 'General prep',
       raceInWeeks: (race: string, weeks: number) => `${race} in ${weeks} wk`,
       raceInDays: (race: string, days: number) => (days === 0 ? `${race} today` : days === 1 ? `${race} tomorrow` : `${race} in ${days} days`),
-      guideProposal: (reps: string, from: string, to: string, source: string) => `Pace guide proposed for ${reps}: ${from} → ${to} /km, ${source}`,
+      guideProposal: (reps: string, from: string, to: string, source: string) => `Pace target proposed for ${reps}: ${from} → ${to} /km, ${source}`,
       repClass: { long: 'long reps', medium: 'medium reps', short: 'short reps' },
       proposalSource: { sessions: 'two sessions agree', fitness_check: 'from the 5K check' },
     },
@@ -2390,15 +2511,33 @@ export const en = {
       phaseWeeks: (phase: string, n: number) => `${phase} · ${n} week${n !== 1 ? 's' : ''}`,
       // The legend's one blue entry.
       easyLong: 'Easy / Long',
-      kmOf: (ran: string, plan: string) => `${ran} of ${plan} km`,
-      // Where the plan starts partway through the month, the comparison is over the
-      // days it covers, and the month's own total is said beside it.
-      planCovers: (from: string, to: string) => `plan covers ${from} – ${to}`,
+      // The month's goal is the Goals page's; without one, the plan's km is what the run is set against.
+      runGoal: (ran: string, goal: string) => `${ran} km run · this month’s share of the year goal: ${goal} km`,
+      runPlanned: (ran: string, plan: string) => `${ran} km run · ${plan} planned`,
+      planCovers: (from: string, to: string) => `Plan covers ${from} – ${to}`,
       monthTotal: (km: string) => `${km} km this month`,
-      nextKey: 'Next key session',
+      plannedWord: 'planned',
+      inProgressWord: 'in progress',
+      plannedKm: (km: string) => `${km} km planned`,
+      noneAfter: (date: string) => `No sessions planned after ${date}`,
       weekLabel: (monday: string, km: string) => `Week of ${monday} · ${km}`,
     },
-    daySelector: 'Days of the week',
+    // The week's agenda: a row a day, today's opened in place.
+    agenda: {
+      label: 'Week',
+      monthView: 'Month view',
+      weekView: 'Back to the week',
+      rest: 'Rest',
+      stepsNotes: 'Steps & notes',
+      viewRun: 'View the run',
+      hrCap: (bpm: number) => `HR ≤ ${bpm}`,
+      repsAt: 'Reps at',
+      runAt: 'Run at',
+      jogBetween: (length: string) => `, ${length} easy jog between.`,
+      walkBetween: (length: string) => `, ${length} walk between.`,
+      end: '.',
+      coachNote: 'Coach’s note',
+    },
     steps: {
       warmup: 'Warm-up',
       cooldown: 'Cool-down',
@@ -2408,24 +2547,22 @@ export const en = {
       minutes: (m: number) => `${m}′`,
       reps: (n: number, rep: string, kind: string) => `${n} × ${rep} ${kind}`,
       strides: (n: number, rep: string) => `${n} × ${rep} strides`,
+      hillSprints: (n: number, rep: string) => `${n} × ${rep} hill sprints`,
       repsShort: (n: number, rep: string) => `${n}×${rep}`,
     },
     dayCard: {
-      // Today › missed day: a miss marked as skipped on purpose.
-      skipped: 'Skipped',
+      // A missed day marked as skipped on purpose.
       markSkipped: 'Skipped (sick / rest)',
       undoSkip: 'Undo',
       planned: 'Planned',
       done: 'Done',
-      notPlanned: 'Nothing planned',
       asPlanned: 'As planned',
       fit: { shorter: 'Shorter than planned', longer: 'Longer than planned', harder: 'Harder than planned', easier: 'Easier than planned' },
-      // A session run a day early or late: on its own day, and on the day it was run.
+      // A session run a day early or late, on its own day.
       ranOn: (weekday: string) => `Run ${weekday}`,
-      standsFor: (weekday: string) => `${weekday}'s session`,
+      standsFor: (weekday: string) => `for the ${weekday} session`,
       skipReasons: { ill: 'Ill', rest: 'Rest', life: 'Life' },
       skippedFor: (reason: string) => `Skipped · ${reason}`,
-      viewActivity: 'View activity',
       viewNamed: (name: string) => `View ${name}`,
     },
     // A session row's target line: its zone, its paces, its recovery.
@@ -2443,7 +2580,7 @@ export const en = {
         taper: 'Taper',
         raceDay: 'Race day',
       },
-      weekOfTarget: (done: number, total: number) => `week ${done} of ${total}`,
+      weekOfTarget: (done: number, total: number) => `block week ${done} of ${total}`,
       generalPreparation: 'General preparation',
       weekN: (n: number) => `week ${n}`,
     },
@@ -2462,25 +2599,7 @@ export const en = {
       hrZone: (zone: number) => `HR zone ${zone}`,
     },
     controlledRun: {
-      title: 'Controlled threshold',
-      repClass: { long: 'Long reps', medium: 'Medium reps', short: 'Short reps' },
-      verdicts: {
-        under: 'Well under target',
-        on_target: 'On target',
-        over: 'Over target',
-        off_guide: 'Off the pace guide',
-        unreadable: 'Not read',
-      },
-      verdictDetail: {
-        under: 'Every rep settled well under target at the pace guide.',
-        on_target: 'Every rep settled at or under target, clear of the ceiling.',
-        over: 'A rep settled above target or touched the ceiling.',
-        off_guide: 'The reps ran away from the pace guide, so they say nothing about it.',
-        unreadable: 'No laps or heart rate to read the reps from.',
-      },
-      band: (target: number, ceiling: number) => `Target ${target} · ceiling ${ceiling}`,
-      cols: { rep: '#', pace: 'Pace', hr: 'HR', peak: 'Peak' },
-      footnote: (minute: number, guide: string) => `Heart rate lags, so each rep is read from minute ${minute}. Pace guide ${guide} /km.`,
+      footnote: (minute: number, target: number, ceiling: number) => `HR read from minute ${minute} of each rep · target ${target} · ceiling ${ceiling} bpm`,
     },
   },
 
@@ -2588,7 +2707,7 @@ export const en = {
       daily_plan_completion: 'planned_day_completed only means at least one activity occurred on a planned date; it does not prove the prescribed workout was followed.',
       hr_zones: 'Athlete HR zone columns are Garmin zone floors: a zone runs from its own lower bound up to one below the next zone\'s, and zone 5 up to max_hr_bpm.',
       sessions: 'A session the watch saved as several back-to-back runs (warm-up, test, cool-down) is one Activities row: activity_id is its main run, merged_activity_ids the others. The row reads as the main run (the race or the test itself): its distance, time, pace, heart rate, running dynamics, type, execution and weather. session_distance_km and session_duration_seconds add the runs saved apart, filled on merged rows only; zones, TRIMP, calories and elevation count the whole session. Runs synced before start times were stored stay one row each.',
-      load_source: 'trimp comes from heart rate, or is "estimated from effort" (session RPE × minutes, scaled to TRIMP) where the heart rate is not trusted: recorded before athlete hr_reliable_from, on the wrist sensor after it, or marked unreliable in the app. Such a run\'s heart-rate and zone columns are blank.',
+      load_source: 'trimp comes from heart rate, or is "estimated from effort" (session RPE × minutes, scaled to TRIMP) where the run is marked HR unreliable in the app. Such a run\'s heart-rate and zone columns are blank.',
       type: 'type is Garmin\'s label from training effect, or Runomics\' from the workout name when type_source is runomics; it often differs from the intent. description and planned_type say what the session was meant to be.',
       planned_columns: 'planned_* are the Runomics coach\'s prescription for that day when there is one (purpose, pace guide, heart-rate cap), else the workout on the Garmin calendar. They sit on the day\'s main session; compare them with the execution_* columns.',
       race_results: 'race_official_* are published results (chip time, certified distance). distance_km and pace_sec_per_km stay what the watch measured, which runs long on GPS.',
@@ -2597,7 +2716,7 @@ export const en = {
       Athlete: 'Current athlete profile and physiological reference values.',
       Context: 'What the numbers cannot say: the training goal, available days, the current block and the focus of each week, upcoming races, injury history, and the reasons behind breaks in training.',
       Activities: 'One row per session with conditions, intensity, what was planned and how it was executed, official race results, records, gear, and your notes and tags. The CSV export is this sheet alone.',
-      Intervals: 'One row per segment of a workout with reps or strides - warm-up, each rep or stride, each recovery, cool-down - with its own pace and heart rate.',
+      Intervals: 'One row per segment of a workout with reps or strides – warm-up, each rep or stride, each recovery, cool-down – with its own pace and heart rate.',
       'Daily Status': 'One row per calendar day, including rest days, with load, status, plan, and any training break.',
       Records: 'Official yearly personal bests plus locally derived records when no official record exists.',
       Races: 'Completed races with their official result next to the watch\'s, and calendar races. predicted_time_seconds is Garmin\'s prediction on the race day.',
@@ -2630,7 +2749,7 @@ export const en = {
     VO2Max: 'VO₂ Max',
     Threshold: 'Threshold',
     Tempo: 'Tempo',
-    Base: 'Base',
+    Base: 'Easy',
     Race: 'Race',
   } as Record<ActivityType, string>,
 }

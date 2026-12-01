@@ -35,7 +35,7 @@ describe('workoutSummary', () => {
   })
 
   it('keeps the easy and the strides pace apart', () => {
-    expect(summary.paces.map(paceLabel)).toEqual([t.plan.session.easyPace('5:30–6:24'), t.plan.session.stridesPace('3:35')])
+    expect(summary.paces.map(paceLabel)).toEqual([t.plan.session.easyPace(`5:30–6:24 ${t.units.perKm}`), t.plan.session.stridesPace(`3:35 ${t.units.perKm}`)])
   })
 
   it('writes the reps to the second, from the same steps the bar draws', () => {
@@ -51,21 +51,21 @@ describe('workoutSummary', () => {
 describe('a session named under the naming rules', () => {
   const named = {
     ...STRIDES,
-    prescription: { ...STRIDES.prescription, title: 'Easy · 51 min + 6 strides', shortName: 'Easy + strides' },
+    prescription: { ...STRIDES.prescription, title: 'Easy run · 51 min + 6 strides', shortName: 'Easy run + 6 strides' },
   } as unknown as Parameters<typeof coachWorkoutView>[0]
 
   it('keeps its name as written, where an older one is rebuilt from its steps', () => {
-    expect(workoutSummary(coachWorkoutView(named)).title).toBe('Easy · 51 min + 6 strides')
+    expect(workoutSummary(coachWorkoutView(named)).title).toBe('Easy run · 51 min + 6 strides')
     expect(workoutSummary(coachWorkoutView(STRIDES)).title).toBe(t.plan.session.stridesTitle(51, 6, t.plan.session.seconds(20)))
   })
 
   it('gives a tight row its short name, else the title', () => {
-    expect(workoutSummary(coachWorkoutView(named)).shortTitle).toBe('Easy + strides')
+    expect(workoutSummary(coachWorkoutView(named)).shortTitle).toBe('Easy run + 6 strides')
     expect(workoutSummary(coachWorkoutView(STRIDES)).shortTitle).toBe(workoutSummary(coachWorkoutView(STRIDES)).title)
   })
 
   it('carries the short name to Today', () => {
-    expect(heroWorkoutView(coachWorkoutView(named)).shortName).toBe('Easy + strides')
+    expect(heroWorkoutView(coachWorkoutView(named)).shortName).toBe('Easy run + 6 strides')
     expect(heroWorkoutView(coachWorkoutView(STRIDES))).not.toHaveProperty('shortName')
   })
 })

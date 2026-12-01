@@ -1,6 +1,7 @@
 import path from 'node:path'
 import { diskFiles, type DataFiles } from '../dataFiles'
 import { readGoalEntry, readRaceEntry } from '@/domain/goals/entries'
+import { isRunningSince } from '@/domain/athlete/runningSince'
 
 /**
  * `error`: the app dereferences the field unconditionally, so the build refuses the dataset.
@@ -254,10 +255,11 @@ function checkAthlete(dir: string, problems: Problem[]) {
       report.error('$.hrZoneBoundsBpm', 'expected five numbers')
     }
     if (athlete.sex !== undefined && athlete.sex !== 'male' && athlete.sex !== 'female') report.warn('$.sex', 'expected "male" or "female"')
-    // A misspelt date would silently trust or distrust every run.
-    if (athlete.hrReliableFrom !== undefined && !isIsoDate(athlete.hrReliableFrom)) report.error('$.hrReliableFrom', 'expected YYYY-MM-DD')
     if (athlete.maxWeeklyKm !== undefined && !(typeof athlete.maxWeeklyKm === 'number' && athlete.maxWeeklyKm > 0)) {
       report.error('$.maxWeeklyKm', 'expected a positive number of kilometres')
+    }
+    if (athlete.runningSince !== undefined && !isRunningSince(athlete.runningSince)) {
+      report.error('$.runningSince', 'expected a year or a month: "2021" or "2021-04"')
     }
     const injuries = athlete.injuryHistory
     if (injuries !== undefined && !(isObject(injuries) && Array.isArray(injuries.injuries))) {
@@ -319,14 +321,11 @@ function checkShoeChoices(dir: string, problems: Problem[]) {
   const report = new Report('shoe_choices.json')
   const choices = readJson(file, report)
   if (choices !== undefined) {
-    for (const key of ['runs', 'settings']) {
-      const docs = isObject(choices) ? choices[key] : undefined
-      if (!isObject(docs)) {
-        report.warn(`$.${key}`, 'expected an object')
-        continue
-      }
+    const docs = isObject(choices) ? choices.runs : undefined
+    if (!isObject(docs)) report.warn('$.runs', 'expected an object')
+    else {
       for (const [id, doc] of Object.entries(docs)) {
-        if (!isObject(doc) || !isNonEmptyString(doc.gearId)) report.warn(`$.${key}.${id}.gearId`, 'expected a non-empty string')
+        if (!isObject(doc) || !isNonEmptyString(doc.gearId)) report.warn(`$.runs.${id}.gearId`, 'expected a non-empty string')
       }
     }
   }

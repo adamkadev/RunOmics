@@ -61,6 +61,13 @@ describe('buildCycleCheckpoint', () => {
     expect(checkpoint.volume).toEqual({ kmPerWeek: { previous: 10, current: 15 }, runsPerWeek: { previous: 1, current: 1.5 } })
   })
 
+  it('has nothing to compare with when the cycle before had no run', () => {
+    const checkpoint = buildCycleCheckpoint(inputs({ activities: [run('2026-03-02'), run('2026-10-13'), run('2026-10-20')] }), '2026-10-28')
+
+    expect(checkpoint.volume?.kmPerWeek.previous).toBeNull()
+    expect(checkpoint.ctl?.previous).toBeNull()
+  })
+
   it('reads controlled threshold time from the laps, with the guide each length was run to', () => {
     const plans: CoachingPlan[] = [{ ...GENERAL, weeks: [{ ...plan().weeks[0]!, workouts: [controlled('2026-10-14', 4), controlled('2026-10-21', 5)] }] }]
     const checkpoint = buildCycleCheckpoint(inputs({ plans, activities: [run('2026-09-30'), controlledRun('2026-10-14', 4), controlledRun('2026-10-21', 5)] }), '2026-10-22')
@@ -78,6 +85,24 @@ describe('buildCycleCheckpoint', () => {
 
     expect(checkpoint.fiveK).toEqual({ previous: { date: '2026-09-05', seconds: 1_260, vdot: 47 }, current: null })
     expect(checkpoint).toMatchObject({ threshold: null, efficiency: null, easyHr: null, vo2max: null, thresholdPace: null, lthr: null, restingHr: null })
+  })
+
+  it('times a 5K check run between its warm-up and cool-down by the 5K within it', () => {
+    const check = workout({
+      id: 'check',
+      date: '2026-10-24',
+      type: 'race',
+      blocks: [
+        { kind: 'warmup', target: { distanceMeters: 2_000 } },
+        { kind: 'effort', target: { distanceMeters: 5_000 } },
+        { kind: 'cooldown', target: { distanceMeters: 2_000 } },
+      ],
+    })
+    const plans: CoachingPlan[] = [{ ...GENERAL, weeks: [{ ...plan().weeks[0]!, workouts: [check] }] }]
+    const session = run('2026-10-24', { type: 'VO2Max', distanceKm: 11.4, durationSeconds: 3_500, bestEfforts: { '5k': 1_196.3 } } as Partial<Activity>)
+    const checkpoint = buildCycleCheckpoint(inputs({ plans, activities: [session] }), '2026-10-25')
+
+    expect(checkpoint.fiveK?.current).toMatchObject({ date: '2026-10-24', seconds: 1_196 })
   })
 
   it('reads Garmin’s estimates as they stood at each cycle’s end', () => {

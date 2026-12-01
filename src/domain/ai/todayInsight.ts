@@ -2,10 +2,14 @@ import type { TrainingStatus } from '@/domain/training/status'
 import type { ActivityType, PlannedWorkout, WorkoutStep } from '@/domain/activity/types'
 import type { ReadinessTone } from '@/domain/training/readiness'
 import type { RecentTraining } from '@/domain/training/recentTraining'
+import type { VerdictTone } from '@/domain/activity/runVerdict'
 import { MIN_REP_SECONDS } from '@/domain/activity/sessionExecution'
+import { isRunWalkPlan } from '@/domain/activity/runWalk'
+import { formBand } from '@/domain/training/formBand'
 import { t } from '@/i18n'
 import { insightHash } from './insightHash'
 import { avoidClause, CARD_PROMPT_VERSION, promptVersion, systemInstruction } from './prompt'
+import { isCoachTypeWord, SESSION_LABEL } from './sessionLabel'
 
 export const TODAY_SURFACE = 'todayHero'
 // The body: two lines of the hero's 14 px text on a 390 pt phone, about 80 characters.
@@ -16,6 +20,18 @@ export interface TodayContext {
   tone: ReadinessTone
   plannedWorkout: PlannedWorkout | null
   recent: RecentTraining
+  /** The status printed above the verdict, picked before it is written. */
+  eyebrow: string
+  /** The last run's badge on its own page; the generator's alone, so it stays out of the hash. */
+  lastRunTone?: VerdictTone | null
+  /** Returning to running after a long break: the fatigue numbers run high against a small base and say nothing. */
+  comeback?: boolean
+}
+
+const LAST_RUN_TONE: Record<VerdictTone, string> = {
+  positive: 'it went as its type intends',
+  neutral: 'its effort was off what its type intends',
+  caution: 'it ran harder than its type should, so never call it controlled, easy or a good fit for the load',
 }
 
 export type SessionKind = 'rest' | 'easy' | 'quality' | 'race'
@@ -27,6 +43,8 @@ export function sessionKind(planned: PlannedWorkout | null): SessionKind {
   if (!planned) return 'rest'
   if (planned.type === 'Race') return 'race'
   if (planned.type && QUALITY_TYPES.has(planned.type)) return 'quality'
+  // A run/walk's run blocks are reps of a minute or more, and its day is still an easy one.
+  if (isRunWalkPlan(planned)) return 'easy'
   // Short reps beside a continuous block are strides; with no such block they are the session.
   const seconds = (step: WorkoutStep) => step.seconds ?? step.minutes * 60
   const efforts = planned.steps?.filter((step) => step.kind === 'effort') ?? []
@@ -39,10 +57,19 @@ function ranToday(recent: RecentTraining): boolean {
   return recent.lastRun?.daysAgo === 0
 }
 
-function facts({ status, tone, plannedWorkout, recent }: TodayContext) {
+/** "Base" is Garmin's word for an easy session: a name that is only a type word reads as its plain label. */
+function plannedName(planned: PlannedWorkout): string {
+  const name = planned.name?.trim()
+  if (name && !isCoachTypeWord(name)) return name
+  return SESSION_LABEL[planned.type ?? 'Base']
+}
+
+function facts({ status, tone, plannedWorkout, recent, comeback }: TodayContext) {
   const kind = sessionKind(plannedWorkout)
   return {
     promptVersion: promptVersion(CARD_PROMPT_VERSION),
+    // Only when set, so a card written before the flag keeps its hash.
+    ...(comeback ? { comeback: true } : {}),
     tone,
     kind,
     // The held reading, not the raw one: a break's "overreaching" would otherwise reach the model as a fact.
@@ -52,13 +79,13 @@ function facts({ status, tone, plannedWorkout, recent }: TodayContext) {
     form: Math.round(status.tsbNow),
     fitnessTrend: Math.round(status.ctlDelta),
     fatigueTrend: Math.round(status.atlDelta),
-    planned: plannedWorkout ? (plannedWorkout.name ?? plannedWorkout.type) : 'rest',
-    plannedType: plannedWorkout?.type ?? null,
+    planned: plannedWorkout ? plannedName(plannedWorkout) : 'rest',
+    plannedType: plannedWorkout?.type && plannedWorkout.type !== 'Base' ? SESSION_LABEL[plannedWorkout.type] : null,
     plannedMinutes: plannedWorkout?.durationSecs ? Math.round(plannedWorkout.durationSecs / 60) : null,
     completedToday: kind !== 'rest' && ranToday(recent),
     weekRuns: recent.weekRuns,
     weekKm: recent.weekKm,
-    lastRunType: recent.lastRun?.type ?? null,
+    lastRunType: recent.lastRun ? SESSION_LABEL[recent.lastRun.type] : null,
     lastRunDaysAgo: recent.lastRun?.daysAgo ?? null,
     lastRunKm: recent.lastRun?.distanceKm ?? null,
   }
@@ -120,7 +147,17 @@ const RAN_ON_REST_DAY_RULES: Record<ReadinessTone, string> = {
   hold: 'Fatigue is elevated, today was a rest day on the plan, and the athlete ran anyway. Acknowledge it is done and turn to what recovering from it now looks like.',
 }
 
-function toneRule(tone: ReadinessTone, kind: SessionKind, ran: boolean): string {
+const COMEBACK_RULE =
+  "The athlete is returning to running after a long break, on a coach's gradual return plan. Against that small base the fatigue and load numbers always read high: that is expected, never a reason to worry, and never to be mentioned. Write only about what is going well and what comes next: the regularity of the week, the runs done, the next step of the plan. Never mention fatigue, tiredness, load, strain, heavy legs or recovery needs, never present rest as a remedy, and never advise easing off, shortening or slowing down."
+
+const COMEBACK_DAY: Record<'rest' | 'ran' | 'ahead', string> = {
+  rest: 'Today is a rest day in the plan: present it as a planned step of the return, never as something the body needs.',
+  ran: "Today's run is done: say what it adds to the return.",
+  ahead: "Encourage today's run as the plan sets it.",
+}
+
+function toneRule(tone: ReadinessTone, kind: SessionKind, ran: boolean, comeback = false): string {
+  if (comeback) return `${COMEBACK_RULE} ${COMEBACK_DAY[ran ? 'ran' : kind === 'rest' ? 'rest' : 'ahead']}`
   if (!ran) return TONE_RULES[tone][kind]
   if (kind === 'rest') return RAN_ON_REST_DAY_RULES[tone]
   return kind === 'race' ? COMPLETED_RACE_RULE : COMPLETED_TONE_RULES[tone]
@@ -144,13 +181,15 @@ export const TODAY_SYSTEM_INSTRUCTION = [
   'The headline is one claim, never advice: what the last run or the week has left in the legs, or what today is for. The body is the one piece of advice that follows from it, and nothing else: no second claim, no reason tacked on.',
   'Never write a sentence that both worries and reassures, such as "Heavy legs took the brunt of that run, leaving your body ready to absorb the load": the tone says which of the two today is.',
   'The plan is read-only in the app: advise what to do on the run or the day off - keep it easy, shorten it, drop the strides, sleep - and never to move, swap, reschedule or edit a session, or to adjust the plan.',
-  'Never contradict the tone you are given: it is already shown above your headline as a colored badge, whose words are given with the tone. Never reuse that phrase.',
+  'Never contradict the tone you are given, nor the status line already shown above your headline, whose words are given with the tone. Never reuse that phrase.',
   `Never write a status label at all: not the badge's words nor another tone's (${BADGES}), and not the training status from the facts.`,
   'Turn the form, fitness and fatigue numbers into plain language - fresh legs, fatigue letting go, the week still in the body - and never state their values.',
   "The session card under your text already prints today's session - its name, distance, duration and paces, or what was run once it is done - and the weekly card below it prints this week's kilometres and sessions. Never state those numbers: say what they mean instead. The one number worth writing is the days since the last run, when that gap matters.",
   'Ground the verdict in what this week actually held - the session yesterday, the days off, what is waiting today - rather than in the state alone.',
   "When the facts show today's planned session as already completed, write about it in the past tense - what it earned or cost - never as instructions for approaching it.",
   "A session that is already easy (an easy run, a recovery run, a long run at easy pace) cannot be dialled back: never tell the athlete to reduce its effort or intensity. Tell them to keep it easy, or to shorten it if fatigue calls for less.",
+  'Name a session only by the name given in the facts, as the plan writes it ("Footing", "Easy run", "4 × 5′ @ 4:31"), never by a description of it such as "the easy outing".',
+  'The form band in the facts says how the legs are: never call them fresh, rested or ready to go unless the band is fresh.',
 ].join(' ')
 
 function lastRunLine(lastRun: NonNullable<RecentTraining['lastRun']>): string {
@@ -160,18 +199,16 @@ function lastRunLine(lastRun: NonNullable<RecentTraining['lastRun']>): string {
       : lastRun.daysAgo === 1
         ? 'yesterday'
         : `${lastRun.daysAgo} days ago`
-  return `- Last run: ${lastRun.distanceKm} km ${lastRun.type}, ${when}`
+  return `- Last run: ${SESSION_LABEL[lastRun.type]} of ${lastRun.distanceKm} km, ${when}`
 }
 
 export function todayInsightPrompt(context: TodayContext, recentHeadlines: string[]): string {
   const f = facts(context)
-  const badge = t.dashboard.readiness.eyebrowByTone[context.tone]
-
   return [
-    `Tone: ${f.tone}, shown in the badge above your headline as "${badge}". ${toneRule(context.tone, f.kind, ranToday(context.recent))}`,
+    `Tone: ${f.tone}. The status line above your headline reads "${context.eyebrow}": it was picked first, so the headline and sentence must never contradict it. ${toneRule(context.tone, f.kind, ranToday(context.recent), context.comeback)}`,
     '',
     'Facts:',
-    `- Form (TSB, positive = fresh): ${f.form}`,
+    `- Form (TSB, positive = fresh): ${f.form}, band ${formBand(f.form)}`,
     `- Fitness trend over 2 weeks (CTL delta): ${f.fitnessTrend}`,
     `- Fatigue trend over 7 days (ATL delta): ${f.fatigueTrend}`,
     `- Training status: ${f.status}`,
@@ -179,6 +216,9 @@ export function todayInsightPrompt(context: TodayContext, recentHeadlines: strin
     `- Injury risk: ${f.risk}`,
     `- This week so far (Monday to today), in the weekly card: ${f.weekRuns} run${f.weekRuns === 1 ? '' : 's'}, ${f.weekKm} km`,
     context.recent.lastRun ? lastRunLine(context.recent.lastRun) : '- No run logged yet',
+    context.recent.lastRun && context.lastRunTone
+      ? `- The last run's own verdict, on its page: ${LAST_RUN_TONE[context.lastRunTone]}. Never contradict it.`
+      : null,
     `- Today is ${KIND_LABEL[f.kind]}`,
     f.kind === 'rest'
       ? null

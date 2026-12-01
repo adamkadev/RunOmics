@@ -1,22 +1,22 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Maximize, Minimize, SlidersHorizontal } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ChevronLeft, SlidersHorizontal } from "lucide-react";
 import type { MapShellData } from "@/application/usecases/GetAllRoutes";
-import { ACTIVITY_TYPES } from "@/domain/activity/types";
+import { FILTER_GROUPS } from "@/components/activities/activityFilter";
 import { areaForCluster } from "@/domain/explore/areaForCluster";
-import { medianStart } from "@/domain/explore/home";
-import { circleOf } from "@/domain/explore/avoidSpots";
+import { medianStart, usualStart } from "@/domain/explore/home";
+import { routeStartState } from "@/components/explore/routeStart";
 import type { ExploreAreaRef } from "@/domain/explore/types";
 import { TEST_MAPS } from "@/lib/maptiler";
 import { reverseGeocode } from "@/lib/reverseGeocode";
 import { t } from "@/i18n";
-import { cn } from "@/lib/utils";
 import { formatKm, formatNumber } from "@/lib/formatters";
 import { useUrlParam } from "@/lib/useUrlParam";
-import { MAP_PADDING, type CameraPadding, type LngLatBounds } from "@/lib/routeFrame";
+import type { CameraPadding, LngLatBounds } from "@/lib/routeFrame";
 import { useSetFullscreenChromeHidden } from "@/components/layout/FullscreenChromeContext";
 import type { TerritoryCardContent } from "./TerritoryBand";
+import { AreaSheet } from "./AreaSheet";
 import { ClusterPanel } from "./ClusterPanel";
 import { HeatFilterSheet } from "./HeatFilterSheet";
 import { HeatLegend } from "./HeatLegend";
@@ -24,17 +24,16 @@ import { MapAttribution, type MapCredit } from "@/components/ui/MapAttribution";
 import { GlassLayers, GLASS_CIRCLE, glassClass } from "@/components/ui/GlassSurface";
 import { useMapRoutes, type HomeRing } from "./useMapRoutes";
 import { clusterTracks, type ClusterTracks } from "./mapData";
-import { LayersButton } from "@/components/explore/LayersButton";
 import { DistrictsLegend } from "@/components/explore/DistrictsLegend";
 import { useDistrictsCoverage } from "@/components/explore/useDistrictsCoverage";
 import { districtsCardContent } from "@/components/explore/districtsCard";
 import { useDistrictsOverlay, useDistrictsSync } from "@/components/explore/useDistrictsOverlay";
-import { initialMapLayer, parseMapLayer, readStoredMapLayer, storeMapLayer, type MapLayer } from "@/components/explore/mapLayer";
+import { initialMapLayer, type MapLayer } from "@/components/explore/mapLayer";
 import { NextQuartierCard } from "@/components/explore/NextQuartierCard";
 import { QuartierSheet } from "@/components/explore/QuartierSheet";
 import { useDistrictsTap, useQuartierCamera } from "@/components/explore/useQuartierMap";
 import { RouteGeneratorMode } from "@/components/explore/RouteGeneratorMode";
-import { generatorUnit, useExploreGenerator } from "@/components/explore/useExploreGenerator";
+import { generatorChoices, generatorUnit, useExploreGenerator } from "@/components/explore/useExploreGenerator";
 import {
   easyPaceOf,
   lineBounds,
@@ -44,7 +43,7 @@ import {
 } from "@/components/explore/routeGenerator";
 import type { RouteDrawing } from "@/components/explore/routeLayer";
 import { combineOverlays, useRouteOverlay, useRouteSync } from "@/components/explore/useRouteOverlay";
-import { QUARTIER_EASE_MS, quartierPadding, sheetBoxOf, unitBounds } from "@/components/explore/quartierCamera";
+import { quartierPadding, sheetBoxOf, unitBounds } from "@/components/explore/quartierCamera";
 import {
   activeFilterCount,
   areaRows,
@@ -53,15 +52,18 @@ import {
   matchesFilters,
   NO_HEAT_FILTERS,
   reachKm,
-  reachLabel,
+  RUN_GROUPS,
+  runsInView,
   type HeatFilters,
+  type SheetSnap,
 } from "./mapUtils";
 
 interface Props {
   data: MapShellData;
   /** What `data` and the tracks are fetched under. */
   version: string;
-  onContentChange?: (content: TerritoryCardContent | null) => void;
+  /** "‹ List": back to the Activities list. */
+  onBack: () => void;
   /** Areas with Districts; none hides the layers button. */
   exploreAreas?: readonly ExploreAreaRef[];
   explorePlans?: readonly ExplorePlan[];
@@ -79,9 +81,9 @@ const NO_TRACKS: [number, number][][] = [];
 
 /** Until the panel is measured: it stands about 430 pt tall on a phone. */
 const GENERATOR_PADDING: CameraPadding = { top: 72, right: 24, bottom: 460, left: 24 };
+/** Clear of the top row and of the area sheet's first height, about 380 pt on a phone. */
+const SHEET_PADDING: CameraPadding = { top: 80, right: 24, bottom: 400, left: 24 };
 
-/** Close enough to see which street the circle covers. */
-const SPOT_ZOOM = 16;
 
 const samePadding = (a: CameraPadding | null, b: CameraPadding | null) =>
   a === b || (!!a && !!b && a.top === b.top && a.right === b.right && a.bottom === b.bottom && a.left === b.left);
@@ -150,7 +152,7 @@ function useClusterTracks(version: string, clusterId: string | null): ClusterTra
   return { routes: tracks.version === version ? tracks.routes : NO_TRACKS, failed, retry };
 }
 
-export function GlobalMapClient({ data, version, onContentChange, exploreAreas = NO_AREAS, explorePlans = NO_PLANS, completedSince, today = null }: Props) {
+export function GlobalMapClient({ data, version, onBack, exploreAreas = NO_AREAS, explorePlans = NO_PLANS, completedSince, today = null }: Props) {
   const { clusters, routeMeta } = data;
   // A link's area (the Explored card's other areas) opens its busiest cluster; the hand's choice drops it.
   const [areaParam, setAreaParam] = useUrlParam("area");
@@ -160,8 +162,8 @@ export function GlobalMapClient({ data, version, onContentChange, exploreAreas =
   });
   const [filters, setFilters] = useState<HeatFilters>(NO_HEAT_FILTERS);
   const [filtersOpen, setFiltersOpen] = useState(false);
-  // By hand only; the generator expands the map too (isFullscreen).
-  const [expanded, setExpanded] = useState(false);
+  const [snap, setSnap] = useState<SheetSnap>("first");
+  const [sheetPx, setSheetPx] = useState(0);
   const [names, setNames] = useState<string[]>(() => clusters.map(coordLabel));
 
   // The generator's distance when no plan gives one.
@@ -174,8 +176,7 @@ export function GlobalMapClient({ data, version, onContentChange, exploreAreas =
     const cluster = clusters[selectedIdx];
     return cluster && exploreAreas.length > 0 ? areaForCluster(exploreAreas, cluster) : null;
   }, [clusters, selectedIdx, exploreAreas]);
-  const onGeneratorReturn = useCallback((back: { expanded: boolean; unitId: string | null }) => {
-    setExpanded(back.expanded);
+  const onGeneratorReturn = useCallback((back: { unitId: string | null }) => {
     setOpenUnitId(back.unitId);
   }, []);
   const closeSheet = useCallback(() => setOpenUnitId(null), []);
@@ -188,35 +189,29 @@ export function GlobalMapClient({ data, version, onContentChange, exploreAreas =
     districtsArea,
     medianKm,
     easyPace,
-    expanded,
+    expanded: true,
     openUnitId,
     onReturn: onGeneratorReturn,
     onOpen: closeSheet,
   });
-  const { generator, generatorOpen, linked: linkedGenerator, avoid, drawn: drawnRoute, start: routeStart, takeClosedOpener } = explore;
-  const { setMarking: setAvoidMarking, marking: avoidMarking } = avoid;
+  const { generator, generatorOpen, linked: linkedGenerator, drawn: drawnRoute, picked: pickedStart, takeClosedOpener } = explore;
   const closeGenerator = explore.close;
 
-  // Read once, on mount. A change by hand takes the link's layer out of the
-  // address, so a remount (List and back) keeps the hand's choice instead of
-  // applying the link again.
+  // Read once, on mount: the map opens on Heat, Districts only from a link or by hand. A change by hand takes the
+  // link's layer out of the address, so a remount does not apply the link again.
   const [layerParam, setLayerParam] = useUrlParam("layer");
-  const [linkedLayer] = useState<MapLayer | null>(() => parseMapLayer(layerParam));
-  const [layer, setLayer] = useState<MapLayer>(() => (linkedGenerator ? "districts" : initialMapLayer(layerParam, readStoredMapLayer())));
-  useEffect(() => {
-    if (linkedLayer) storeMapLayer(linkedLayer);
-  }, [linkedLayer]);
+  const [layer, setLayer] = useState<MapLayer>(() => (linkedGenerator ? "districts" : initialMapLayer(layerParam)));
 
   const [linkedQuartier, setLinkedQuartier] = useState<string | null>(() => (linkedGenerator ? null : quartierParam));
 
   const { routes, failed: tracksFailed, retry: retryTracks } = useClusterTracks(version, clusters[selectedIdx]?.id ?? null);
 
   const availableTypes = useMemo(() => {
-    const present = new Set(routeMeta.map((m) => m.type));
-    return ACTIVITY_TYPES.filter((ty) => present.has(ty));
+    const present = new Set(routeMeta.map((m) => m.kind));
+    return RUN_GROUPS.filter((group) => FILTER_GROUPS[group].some((kind) => present.has(kind)));
   }, [routeMeta]);
 
-  const rows = useMemo(() => areaRows(clusters, routeMeta, filters), [clusters, routeMeta, filters]);
+  const rows = useMemo(() => areaRows(clusters, routeMeta, filters, data.untracked), [clusters, routeMeta, filters, data.untracked]);
 
   // Also what the sheet's button counts, under the sheet's own filters.
   const areaRuns = useCallback(
@@ -233,13 +228,11 @@ export function GlobalMapClient({ data, version, onContentChange, exploreAreas =
     [areaParam, setAreaParam],
   );
 
-  const isFullscreen = expanded || generatorOpen;
   const districtsOn = (layer === "districts" || generatorOpen) && !!districtsArea;
   const coverageRoutes = districtsOn ? routes : NO_TRACKS;
   const toggleLayer = useCallback(() => {
     const next: MapLayer = layer === "districts" ? "heat" : "districts";
     setLayer(next);
-    storeMapLayer(next);
     if (layerParam !== null) setLayerParam(null);
     setLinkedQuartier(null);
     setOpenUnitId(null);
@@ -254,6 +247,13 @@ export function GlobalMapClient({ data, version, onContentChange, exploreAreas =
     return medianStart(cluster.routeIndices.flatMap((i) => (coverageRoutes[i]?.[0] ? [coverageRoutes[i]![0]!] : [])));
   }, [districtsOn, clusters, selectedIdx, coverageRoutes]);
 
+  const districtsUsualStart = useMemo(() => {
+    const cluster = clusters[selectedIdx];
+    if (!generatorOpen || !cluster) return null;
+    return usualStart(cluster.routeIndices.flatMap((i) => (coverageRoutes[i]?.[0] ? [coverageRoutes[i]![0]!] : [])));
+  }, [generatorOpen, clusters, selectedIdx, coverageRoutes]);
+  const routeStart = useMemo(() => routeStartState(pickedStart, districtsUsualStart), [pickedStart, districtsUsualStart]);
+
   const districts = useDistrictsCoverage({
     enabled: districtsOn,
     area: districtsArea,
@@ -263,7 +263,7 @@ export function GlobalMapClient({ data, version, onContentChange, exploreAreas =
     routeMeta,
     home: districtsHome,
   });
-  const { area: districtsFile, coverage: districtsCoverage, status: districtsStatus } = districts;
+  const { area: districtsFile, coverage: districtsCoverage, status: districtsStatus, retry: retryDistricts } = districts;
 
   // Adjusted while rendering, as React has state follow state.
   if (linkedQuartier !== null && districtsOn && districtsStatus === "ready" && districtsCoverage) {
@@ -279,13 +279,17 @@ export function GlobalMapClient({ data, version, onContentChange, exploreAreas =
   }, [quartierParam, setQuartierParam]);
 
   const nextCardRef = useRef<HTMLButtonElement>(null);
-  const expandRef = useRef<HTMLButtonElement>(null);
+  const backRef = useRef<HTMLButtonElement>(null);
   const onPlanRun = districtsArea ? explore.planRun : undefined;
 
   const generatorUnitId = generator?.unitId ?? null;
   const target = useMemo(
     () => (generatorOpen ? generatorUnit(districtsFile, districtsCoverage, generatorUnitId) : null),
     [generatorOpen, districtsFile, districtsCoverage, generatorUnitId],
+  );
+  const districtChoices = useMemo(
+    () => (generatorOpen ? generatorChoices(districtsCoverage, target?.id ?? null) : []),
+    [generatorOpen, districtsCoverage, target?.id],
   );
 
   const districtsState = useMemo(
@@ -303,21 +307,18 @@ export function GlobalMapClient({ data, version, onContentChange, exploreAreas =
 
   // Home is drawn here only, never sent anywhere.
   const startPoint = routeStart.origin;
-  const avoidCircles = useMemo(() => avoid.spots.map(circleOf), [avoid.spots]);
   const routeDrawing = useMemo<RouteDrawing | null>(() => {
     if (!generatorOpen) return null;
-    if (drawnRoute) {
-      return { coordinates: drawnRoute.candidate.coordinates, newSteps: drawnRoute.newSteps, from: startPoint ?? districtsHome, avoid: avoidCircles };
-    }
-    return startPoint || avoidCircles.length ? { coordinates: [], newSteps: [], from: startPoint, avoid: avoidCircles } : null;
-  }, [generatorOpen, drawnRoute, districtsHome, startPoint, avoidCircles]);
+    if (drawnRoute) return { coordinates: drawnRoute.candidate.coordinates, newSteps: drawnRoute.newSteps, from: startPoint ?? districtsHome };
+    return startPoint ? { coordinates: [], newSteps: [], from: startPoint } : null;
+  }, [generatorOpen, drawnRoute, districtsHome, startPoint]);
   const routeOverlay = useRouteOverlay(routeDrawing, generatorOpen);
   const overlay = useMemo(() => combineOverlays(districtsOverlay, routeOverlay), [districtsOverlay, routeOverlay]);
 
   const territory = useMemo(() => {
     const cluster = clusters[selectedIdx];
-    return cluster ? computeAreaTerritory(cluster, routeMeta, routes, filters) : null;
-  }, [clusters, selectedIdx, routeMeta, routes, filters]);
+    return cluster ? computeAreaTerritory(cluster, routeMeta, routes, filters, data.untracked) : null;
+  }, [clusters, selectedIdx, routeMeta, routes, filters, data.untracked]);
 
   // At the distance the card's sentence states.
   const ring = useMemo<HomeRing | null>(
@@ -325,17 +326,18 @@ export function GlobalMapClient({ data, version, onContentChange, exploreAreas =
     [territory],
   );
 
+  // Not the coordinate label: "Show 12 runs in 0.0°N 150.0°W".
+  const place = useMemo(() => {
+    const cluster = clusters[selectedIdx];
+    const areaName = names[selectedIdx];
+    return cluster && areaName && areaName !== coordLabel(cluster) ? areaName : null;
+  }, [clusters, selectedIdx, names]);
+
   const cardContent = useMemo<TerritoryCardContent | null>(() => {
     const s = t.pages.map.territory;
-    const cluster = clusters[selectedIdx];
-    if (!cluster || !territory) return null;
-    // Not the coordinate label: the sentence would read "all your 0.0°N
-    // 150.0°W running".
-    const areaName = names[selectedIdx];
-    const place = areaName && areaName !== coordLabel(cluster) ? areaName : null;
-    const reach = reachLabel(territory.medianReachKm);
+    if (!territory) return null;
     const { types, years } = filters;
-    const typeLabel = types.length === 1 ? t.activityTypes[types[0]!] : types.length > 1 ? t.pages.map.filters.types(types.length) : null;
+    const typeLabel = types.length === 1 ? t.activities.groups[types[0]!] : types.length > 1 ? t.pages.map.filters.types(types.length) : null;
     const eyebrow = [
       place ?? s.homeArea,
       ...(typeLabel ? [typeLabel] : []),
@@ -343,14 +345,14 @@ export function GlobalMapClient({ data, version, onContentChange, exploreAreas =
     ].join(" · ");
     return {
       eyebrow,
-      headline: s.headline(territory.percentVolume, reach, selectedIdx === data.defaultClusterIdx),
+      headline: s.headline(territory.percentVolume),
       stats: [
         { label: s.runsStat, value: String(territory.routeCount) },
         { label: s.kmStat, value: formatKm(territory.km), unit: t.units.km },
         { label: s.reachStat, value: formatNumber(reachKm(territory.medianReachKm)), unit: t.units.km },
       ],
     };
-  }, [clusters, selectedIdx, territory, names, filters, data.defaultClusterIdx]);
+  }, [territory, place, filters]);
 
   const districtsCard = useMemo(
     () =>
@@ -359,18 +361,14 @@ export function GlobalMapClient({ data, version, onContentChange, exploreAreas =
             cardContent.eyebrow,
             { coverage: districtsCoverage, status: tracksFailed && !districtsCoverage ? "error" : districtsStatus },
             onPlanRun,
-            tracksFailed ? retryTracks : undefined,
+            tracksFailed ? retryTracks : retryDistricts,
           )
         : null,
-    [districtsOn, cardContent, districtsCoverage, districtsStatus, onPlanRun, tracksFailed, retryTracks],
+    [districtsOn, cardContent, districtsCoverage, districtsStatus, onPlanRun, tracksFailed, retryTracks, retryDistricts],
   );
   const shownCard = districtsCard ?? cardContent;
 
-  useEffect(() => {
-    onContentChange?.(shownCard);
-  }, [onContentChange, shownCard]);
-
-  const districtsBbox = districtsOn && isFullscreen && !generatorOpen ? districtsArea?.bbox : undefined;
+  const districtsBbox = districtsOn && !generatorOpen ? districtsArea?.bbox : undefined;
   const targetId = target?.id ?? null;
   const generatorBounds = useMemo(
     () =>
@@ -388,28 +386,33 @@ export function GlobalMapClient({ data, version, onContentChange, exploreAreas =
   );
   const panelRef = useRef<HTMLDivElement>(null);
   const [panelPadding, setPanelPadding] = useState<CameraPadding | null>(null);
-  const { containerRef, resize, mapRef, mapReady } = useMapRoutes(data, routes, selectedIdx, visibleIndices, ring, isFullscreen, {
+  const { containerRef, mapRef, mapReady } = useMapRoutes(data, routes, selectedIdx, visibleIndices, ring, true, {
     overlay,
     fitOverride,
-    fitOverridePadding: generatorOpen ? (panelPadding ?? GENERATOR_PADDING) : MAP_PADDING.districtsFullscreen,
+    fitOverridePadding: generatorOpen ? (panelPadding ?? GENERATOR_PADDING) : SHEET_PADDING,
+    padding: SHEET_PADDING,
   });
-  useDistrictsSync(mapRef, mapReady, districtsState);
-  useRouteSync(mapRef, mapReady, routeDrawing);
 
-  const locatedTap = avoid.located?.tap ?? 0;
-  const locatedAt = avoid.located ? ([avoid.located.spot.lon, avoid.located.spot.lat] as [number, number]) : null;
-  // Read by the effect, which flies once per tap: a new padding or radius alone does not fly again.
-  const locatedRef = useRef({ center: locatedAt, padding: panelPadding ?? GENERATOR_PADDING });
-  useLayoutEffect(() => {
-    locatedRef.current = { center: locatedAt, padding: panelPadding ?? GENERATOR_PADDING };
-  });
+  const [viewBounds, setViewBounds] = useState<LngLatBounds | null>(null);
   useEffect(() => {
     const map = mapRef.current;
-    const { center, padding } = locatedRef.current;
-    if (!mapReady || !map || !center || locatedTap === 0) return;
-    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
-    map.easeTo({ center, zoom: Math.max(map.getZoom(), SPOT_ZOOM), padding, duration: reduce ? 0 : QUARTIER_EASE_MS });
-  }, [mapRef, mapReady, locatedTap]);
+    if (!mapReady || !map) return;
+    const read = () => {
+      const b = map.getBounds();
+      setViewBounds({ minLon: b.getWest(), minLat: b.getSouth(), maxLon: b.getEast(), maxLat: b.getNorth() });
+    };
+    read();
+    map.on("moveend", read);
+    return () => {
+      map.off("moveend", read);
+    };
+  }, [mapReady, mapRef]);
+  const inView = useMemo(() => {
+    const indices = runsInView(routes, visibleIndices, viewBounds);
+    return indices.map((i) => routeMeta[i]!).sort((a, b) => b.date.localeCompare(a.date));
+  }, [routes, visibleIndices, viewBounds, routeMeta]);
+  useDistrictsSync(mapRef, mapReady, districtsState);
+  useRouteSync(mapRef, mapReady, routeDrawing);
 
   // Measured on its layout box: its rise is a transform.
   useEffect(() => {
@@ -449,7 +452,7 @@ export function GlobalMapClient({ data, version, onContentChange, exploreAreas =
     // A quartier's sheet back on screen takes focus itself.
     if (sheetOpen) return;
     const back = opener?.element?.isConnected ? opener.element : opener?.fromNextCard ? nextCardRef.current : null;
-    (back ?? expandRef.current)?.focus({ preventScroll: true });
+    (back ?? backRef.current)?.focus({ preventScroll: true });
   }, [generatorOpen, sheetOpen, takeClosedOpener]);
 
   // Not under the generator, whose panel is the sheet there.
@@ -463,24 +466,18 @@ export function GlobalMapClient({ data, version, onContentChange, exploreAreas =
   );
   useQuartierCamera(mapRef, mapReady, openUnit?.id ?? null, districtsFile);
 
-  useSetFullscreenChromeHidden(isFullscreen);
-
-  useEffect(() => {
-    resize();
-  }, [isFullscreen, resize]);
+  // The tab bar comes back only with the sheet dropped and nothing else over the map.
+  useSetFullscreenChromeHidden(snap !== "down" || generatorOpen || sheetOpen || filtersOpen);
 
   // An open quartier sheet takes Escape itself.
   useEffect(() => {
-    if (!isFullscreen || sheetOpen) return;
+    if (!generatorOpen || sheetOpen) return;
     function onKey(e: KeyboardEvent) {
-      if (e.key !== "Escape") return;
-      if (avoidMarking) setAvoidMarking(false);
-      else if (generatorOpen) closeGenerator();
-      else setExpanded(false);
+      if (e.key === "Escape") closeGenerator();
     }
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [isFullscreen, sheetOpen, avoidMarking, setAvoidMarking, generatorOpen, closeGenerator]);
+  }, [sheetOpen, generatorOpen, closeGenerator]);
 
   useEffect(() => {
     const token = process.env.NEXT_PUBLIC_MAPTILER_TOKEN;
@@ -497,10 +494,6 @@ export function GlobalMapClient({ data, version, onContentChange, exploreAreas =
     };
   }, [clusters]);
 
-  const bottom = isFullscreen ? "bottom-[max(env(safe-area-inset-bottom),12px)]" : "bottom-3";
-  const heatSummary = territory
-    ? { runs: territory.routeCount, km: formatKm(territory.km), year: filters.years.length > 0 ? [...filters.years].sort().reverse().join(", ") : t.pages.map.allYears }
-    : undefined;
   const filterCount = activeFilterCount(filters);
   const f = t.pages.map.filters;
   const circle = glassClass("regular", GLASS_CIRCLE);
@@ -511,41 +504,33 @@ export function GlobalMapClient({ data, version, onContentChange, exploreAreas =
   );
   const credits = districtsOn ? districtCredits : undefined;
 
+  const overSheet = !generatorOpen && !sheetOpen;
+  // What floats over the map sits on the sheet's settled height, or on the safe area while the sheet is away.
+  const floatBottom = overSheet ? `${sheetPx + 8}px` : "max(24px, var(--safe-bottom))";
+
   return (
-    <div
-      className={isFullscreen ? "fixed inset-x-0 bottom-0 top-[var(--safe-top)] z-50 bg-background" : undefined}
-      data-testid="heatmap"
-    >
-      {isFullscreen && (
-        <>
-          {/* What WebKit samples at the top edge, so iOS draws no blur of its
-              own over the row. */}
-          <div data-testid="map-edge-sampler" className="fixed inset-x-0 top-[var(--safe-top)] z-40 h-3 bg-background" />
-        </>
-      )}
+    // Under the tab bar (z-40), which comes back over the map when the sheet drops.
+    <div className="fixed inset-x-0 bottom-0 top-[var(--safe-top)] z-[35] bg-background" data-testid="heatmap">
+      {/* What WebKit samples at the top edge, so iOS draws no blur of its own over the row. */}
+      <div data-testid="map-edge-sampler" className="fixed inset-x-0 top-[var(--safe-top)] z-40 h-3 bg-background" />
 
       {filtersOpen && (
         <HeatFilterSheet
           types={availableTypes}
           years={data.years}
+          place={place}
           value={filters}
           count={(next) => areaRuns(next).length}
           onApply={setFilters}
           onClose={() => setFiltersOpen(false)}
+          layer={districtsArea ? { districts: districtsOn, onToggle: toggleLayer } : null}
         />
       )}
 
-      {openUnit && <QuartierSheet unit={openUnit} completeSince={completedSince?.[openUnit.id] ?? null} onClose={closeQuartier} onPlanRun={onPlanRun} />}
+      {openUnit && <QuartierSheet unit={openUnit} completeSince={completedSince?.[openUnit.id] ?? null} onClose={closeQuartier} />}
 
-      <div
-        className={
-          isFullscreen
-            ? "absolute inset-0 isolate bg-[var(--surface-2)]"
-            : "relative isolate h-[360px] overflow-hidden rounded-[24px] bg-[var(--surface-2)] md:h-[560px]"
-        }
-        // Marked while the map moves.
-        data-map-root
-      >
+      {/* Marked while the map moves. */}
+      <div className="absolute inset-0 isolate bg-[var(--surface-2)]" data-map-root data-full-map>
         {/* Sized by a wrapper: MapLibre's own stylesheet makes its container
             position: relative, over any class set on it. */}
         <div className="absolute inset-0">
@@ -554,17 +539,17 @@ export function GlobalMapClient({ data, version, onContentChange, exploreAreas =
 
         {/* Inside the map's root, beside the row's glass: over the whole root
             its tint greys the row out. */}
-        {isFullscreen && (
-          <div aria-hidden="true" data-testid="map-top-edge" className="map-top-edge">
-            <i />
-            <i />
-          </div>
-        )}
+        <div aria-hidden="true" data-testid="map-top-edge" className="map-top-edge">
+          <i />
+          <i />
+        </div>
 
         {generatorOpen && districtsArea && generator && (
           <RouteGeneratorMode
             area={districtsArea}
             target={target}
+            districts={districtChoices}
+            onDistrictChange={explore.setUnit}
             tracksReady={districtsCoverage !== null}
             tracksFailed={tracksFailed}
             onRetryTracks={retryTracks}
@@ -573,9 +558,7 @@ export function GlobalMapClient({ data, version, onContentChange, exploreAreas =
             prefs={explore.prefs}
             onPrefsChange={explore.setPrefs}
             start={routeStart}
-            onStartModeChange={explore.setStartMode}
             day={explore.day}
-            avoid={avoid}
             home={districtsHome}
             paceSecPerKm={generator.pace}
             plan={generator.plan}
@@ -589,45 +572,44 @@ export function GlobalMapClient({ data, version, onContentChange, exploreAreas =
         )}
 
         {!generatorOpen && (
-          <div
-            data-testid="heat-filter-row"
-            className={cn("absolute z-30 flex items-center gap-2", isFullscreen ? "inset-x-4 top-3" : "inset-x-2.5 top-2.5")}
-          >
-            <ClusterPanel rows={rows} names={names} selectedIdx={selectedIdx} onSelect={handleSelectCluster} />
+          <div data-testid="heat-filter-row" className="absolute inset-x-4 top-3 z-30 flex items-center justify-between gap-2">
             <button
+              ref={backRef}
               type="button"
-              onClick={() => setFiltersOpen(true)}
-              aria-haspopup="dialog"
-              aria-label={filterCount > 0 ? f.buttonActive(filterCount) : f.button}
-              className={circle}
+              onClick={onBack}
+              aria-label={t.activities.view.listLabel}
+              className={glassClass("regular", "hit-44 flex h-11 shrink-0 items-center gap-0.5 pl-2.5 pr-3.5 text-[15px] text-foreground")}
             >
               <GlassLayers />
-              <SlidersHorizontal size={20} strokeWidth={2} aria-hidden="true" />
-              {/* top-0, never above: in fullscreen the edge sampler, painted
-                  over the row, cuts it flat. */}
-              {filterCount > 0 && (
-                <span
-                  aria-hidden="true"
-                  data-testid="heat-filter-badge"
-                  className="absolute -right-[3px] top-0 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-accent px-1 text-[11px] font-bold text-accent-foreground"
-                >
-                  {filterCount}
-                </span>
-              )}
+              <ChevronLeft size={20} strokeWidth={2} aria-hidden="true" />
+              <span>{t.activities.view.list}</span>
             </button>
-            <button
-              ref={expandRef}
-              type="button"
-              onClick={() => setExpanded((on) => !on)}
-              aria-label={isFullscreen ? t.pages.map.exitFullscreen : t.pages.map.fullscreen}
-              className={circle}
-            >
-              <GlassLayers />
-              {isFullscreen ? <Minimize size={20} strokeWidth={2} aria-hidden="true" /> : <Maximize size={20} strokeWidth={2} aria-hidden="true" />}
-            </button>
+            <div className="flex min-w-0 items-center gap-2">
+              <ClusterPanel rows={rows} names={names} selectedIdx={selectedIdx} onSelect={handleSelectCluster} />
+              <button
+                type="button"
+                onClick={() => setFiltersOpen(true)}
+                aria-haspopup="dialog"
+                aria-label={filterCount > 0 ? f.buttonActive(filterCount) : f.button}
+                data-testid="map-menu"
+                className={circle}
+              >
+                <GlassLayers />
+                <SlidersHorizontal size={20} strokeWidth={2} aria-hidden="true" />
+                {/* top-0, never above: the edge sampler, painted over the row, cuts it flat. */}
+                {filterCount > 0 && (
+                  <span
+                    aria-hidden="true"
+                    data-testid="heat-filter-badge"
+                    className="absolute -right-[3px] top-0 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-accent px-1 text-[11px] font-bold text-accent-foreground"
+                  >
+                    {filterCount}
+                  </span>
+                )}
+              </button>
+            </div>
           </div>
         )}
-
 
         {!process.env.NEXT_PUBLIC_MAPTILER_TOKEN && !TEST_MAPS && (
           <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
@@ -655,56 +637,38 @@ export function GlobalMapClient({ data, version, onContentChange, exploreAreas =
         )}
 
         {/* Off under a sheet or its scrim, where they would only cost blur. */}
-        {sheetOpen || generatorOpen || (filtersOpen && districtsOn) ? null : isFullscreen ? (
-          // One column for both layers, so the layers button and the ⓘ never
-          // move under the finger when the layer changes.
-          <div className="pointer-events-none absolute inset-x-6 bottom-[max(24px,var(--safe-bottom))] z-10 flex flex-col items-end gap-2">
-            {districtsArea && <LayersButton on={districtsOn} onToggle={toggleLayer} className="pointer-events-auto" />}
-            {districtsOn ? (
-              // Absolute, so the row keeps the ⓘ's height; 60px is the layers
-              // button's 44 + 16, for a second line (French at 320 pt) to rise
-              // beside it.
-              <div className="relative flex w-full justify-end">
-                <DistrictsLegend className="pointer-events-auto absolute bottom-0 left-0 h-auto min-h-9 max-w-[calc(100%-60px)] flex-wrap gap-y-1 rounded-[18px] py-2" />
-                <MapAttribution className="pointer-events-auto" extraCredits={credits} />
-              </div>
-            ) : (
-              <MapAttribution className="pointer-events-auto" />
+        {!overSheet || filtersOpen ? null : (
+          <div className="pointer-events-none absolute inset-x-4 z-10 flex flex-col gap-2" style={{ bottom: floatBottom }}>
+            {districtsOn && nextUnit && snap === "down" && (
+              <NextQuartierCard ref={nextCardRef} unit={nextUnit} onOpen={setOpenUnitId} onPlanRun={onPlanRun} className="pointer-events-auto" />
             )}
-            {districtsOn ? (
-              // The unseen heat card holds the box, so the controls above stay
-              // put with or without the next quartier's card.
-              <div className="grid w-full">
-                <HeatLegend space className="col-start-1 row-start-1 w-full" summary={heatSummary} />
-                {nextUnit && (
-                  <NextQuartierCard
-                    ref={nextCardRef}
-                    unit={nextUnit}
-                    onOpen={setOpenUnitId}
-                    onPlanRun={onPlanRun}
-                    className="pointer-events-auto col-start-1 row-start-1 self-end"
-                  />
-                )}
-              </div>
-            ) : (
-              <HeatLegend className="pointer-events-auto w-full" summary={heatSummary} />
-            )}
+            <div className="flex items-end justify-between gap-3">
+              {districtsOn ? (
+                <DistrictsLegend className="pointer-events-auto h-auto min-h-9 max-w-[calc(100%-60px)] flex-wrap gap-y-1 rounded-[18px] py-2" />
+              ) : (
+                <HeatLegend className="pointer-events-auto" />
+              )}
+              <MapAttribution className="pointer-events-auto" extraCredits={credits} />
+            </div>
           </div>
-        ) : (
-          <div className={`pointer-events-none absolute inset-x-3 z-10 flex flex-wrap items-end gap-x-3 gap-y-1.5 ${bottom}`}>
-            {districtsOn ? <DistrictsLegend className="shrink-0" /> : <HeatLegend className="shrink-0" />}
-            {districtsArea ? (
-              // One flex item with the ⓘ, so a wrapping legend moves up alone.
-              // -mr-0.5 lines it up with the Expand circle (10 pt in, the ⓘ 12);
-              // after it in the DOM, the ⓘ's credits open over it.
-              <div className="ml-auto flex flex-col items-end gap-2.5">
-                <LayersButton on={districtsOn} onToggle={toggleLayer} className="pointer-events-auto -mr-0.5" />
-                <MapAttribution className="pointer-events-auto" extraCredits={credits} />
-              </div>
-            ) : (
-              <MapAttribution className="pointer-events-auto ml-auto" />
-            )}
-          </div>
+        )}
+
+        {overSheet && (
+          <AreaSheet
+            content={shownCard}
+            rows={rows}
+            names={names}
+            selectedIdx={selectedIdx}
+            onSelect={(idx) => {
+              handleSelectCluster(idx);
+              setSnap("first");
+            }}
+            runs={inView}
+            snap={snap}
+            onSnap={setSnap}
+            onVisibleHeight={setSheetPx}
+            lead={districtsOn && nextUnit ? <NextQuartierCard unit={nextUnit} onOpen={setOpenUnitId} onPlanRun={onPlanRun} /> : undefined}
+          />
         )}
       </div>
     </div>

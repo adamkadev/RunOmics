@@ -25,6 +25,8 @@ export interface ExplorePlan {
   date: string
   /** "Easy · 8 km + 6 strides". */
   label: string
+  /** The session's kind as Plan names it, "Threshold". */
+  kind?: string | null
   /** The whole session, strides and recoveries included. */
   distanceM: number | null
   paceSecPerKm: number | null
@@ -147,6 +149,8 @@ export interface RouteStats {
   climbM: number | null
   /** Whole per cent of the loop on new ground. */
   newPct: number
+  /** Per cent of the quartier asked for this loop runs for the first time; null with none asked. */
+  unitGainPct: number | null
   /** null when the provider gave no elevation. */
   climbPerKm: number | null
   /** Whole per cent of the loop on trails, soft ground or steps. */
@@ -165,6 +169,7 @@ export function routeStats(route: ScoredRoute, paceSecPerKm: number | null): Rou
     timeSeconds: paceSecPerKm != null && paceSecPerKm > 0 ? distanceKm * paceSecPerKm : null,
     climbM: ascent != null && Number.isFinite(ascent) ? Math.max(0, Math.round(ascent)) : null,
     newPct: pct(route.newShare),
+    unitGainPct: route.unitGain == null ? null : Math.min(100, Math.max(0, route.unitGain * 100)),
     climbPerKm: ascent != null && Number.isFinite(ascent) ? Math.round(climbPerKm(ascent, route.candidate.distanceM)) : null,
     trailPct: pct(route.trailShare),
     steepClimbM: Math.round(route.steepClimbM),

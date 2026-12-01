@@ -64,6 +64,8 @@ export interface MapRoutesOptions {
   fitOverride?: LngLatBounds | null;
   /** Defaults to the frame's own padding. */
   fitOverridePadding?: CameraPadding;
+  /** In place of the fullscreen or card padding: a sheet over the map takes its bottom. */
+  padding?: CameraPadding;
 }
 
 const boundsKey = (b: LngLatBounds | null | undefined) =>
@@ -103,13 +105,14 @@ export function useMapRoutes(
   visibleIndices: number[],
   ring: HomeRing | null,
   fullscreen = false,
-  { overlay, fitOverride, fitOverridePadding }: MapRoutesOptions = {},
+  { overlay, fitOverride, fitOverridePadding, padding }: MapRoutesOptions = {},
 ) {
   // Read when the map is made; the fit below follows it.
-  const fullscreenRef = useRef(fullscreen);
+  const basePadding = padding ?? fitPadding(fullscreen);
+  const paddingRef = useRef(basePadding);
   useLayoutEffect(() => {
-    fullscreenRef.current = fullscreen;
-  }, [fullscreen]);
+    paddingRef.current = basePadding;
+  }, [basePadding]);
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const heatRef = useRef<HeatLayer | null>(null);
@@ -224,7 +227,7 @@ export function useMapRoutes(
         container: containerRef.current!,
         style: heatBasemapStyle(basemapStyle(dark)!, dark),
         bounds: boundsArray(first.frame),
-        fitBoundsOptions: { padding: fitPadding(fullscreenRef.current), maxZoom: FIT_MAX_ZOOM },
+        fitBoundsOptions: { padding: paddingRef.current, maxZoom: FIT_MAX_ZOOM },
         // The licence-required attribution is MapAttribution's line of text:
         // an in-map control too printed "© MapTiler" twice.
         attributionControl: false,
@@ -330,13 +333,13 @@ export function useMapRoutes(
     // The box may just have gone fullscreen or back.
     mapRef.current.resize();
     mapRef.current.fitBounds(boundsArray(fitTarget), {
-      padding: (fitOverride && fitOverridePadding) || fitPadding(fullscreen),
+      padding: (fitOverride && fitOverridePadding) || basePadding,
       maxZoom: FIT_MAX_ZOOM,
       duration: fittedOnce.current ? FIT_MS : 0,
     });
     fittedOnce.current = true;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fitKey, mapReady, fullscreen]);
+  }, [fitKey, mapReady, fullscreen, paddingKey(basePadding)]);
 
   const resize = useCallback(() => {
     mapRef.current?.resize();

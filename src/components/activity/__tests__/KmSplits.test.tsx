@@ -43,9 +43,9 @@ describe('KmSplits', () => {
     for (const n of ['1', '2', '3']) expect(screen.getByText(n)).toBeInTheDocument()
   })
 
-  it('shows lap duration, distance, pace and heart rate', () => {
+  it('shows lap duration, distance, pace and heart rate, and no kilometres read off laps longer than one', () => {
     render(<KmSplits activity={activityWith([split('lap', 600, 2000, 150), split('lap', 480, 2000, 158)])} />)
-    showLaps()
+    expect(screen.queryByRole('tab')).toBeNull()
 
     expect(screen.getByText('10:00')).toBeInTheDocument()
     expect(screen.getByText('5:00')).toBeInTheDocument()
@@ -57,20 +57,28 @@ describe('KmSplits', () => {
   })
 
   it('keeps the interval title and labels for a structured workout', () => {
-    render(
-      <KmSplits
-        activity={activityWith([
-          split('interval_warmup', 600, 2000, 120),
-          split('interval_active', 240, 1000, 175),
-          split('interval_recovery', 120, 300, 140),
-        ])}
-      />,
-    )
-
     // A structured session opens on its laps.
+    const run = { ...activityWith([
+      split('interval_warmup', 600, 2000, 120),
+      split('interval_active', 240, 1000, 175),
+      split('interval_recovery', 120, 300, 140),
+    ]), distanceKm: 3.3, durationSeconds: 960, paceSamples: Array.from({ length: 34 }, () => 290), paceSecPerKm: 290 }
+    render(<KmSplits activity={run} />)
     expect(screen.getByRole('tab', { name: t.activity.splits.lapTitle })).toHaveAttribute('aria-selected', 'true')
     expect(screen.getByText(t.activity.splits.intervalTypes.interval_warmup!)).toBeInTheDocument()
     expect(screen.getByText(t.activity.splits.intervalTypes.interval_active!)).toBeInTheDocument()
+  })
+
+  it("reads a workout step's kilometres off the auto laps the watch took inside it", () => {
+    const kms = [349, 350, 340, 342, 348, 388, 370, 353]
+    const easy = split('interval_active', 2832, 8000, 144, kms.map((sec) => ({ durationSec: sec, distanceM: 1000, avgSpeedMs: 1000 / sec, avgHr: 144 })))
+    const strides = [1, 2].flatMap(() => [split('interval_active', 20, 90, 151), split('interval_recovery', 60, 170, 156)])
+    const run = { ...activityWith([easy, ...strides]), distanceKm: 8.52, durationSeconds: 2992, paceSamples: Array.from({ length: 60 }, () => 355), paceSecPerKm: 351 }
+    render(<KmSplits activity={run} />)
+    act(() => screen.getByRole('tab', { name: t.activity.splits.cols.km }).click())
+    const rows = screen.getAllByTestId('km-split').map((row) => row.textContent!)
+    expect(rows[0]).toContain('5:49')
+    expect(rows[5]).toContain('6:28')
   })
 
   it('keeps the interval title when there are no kilometres to switch to', () => {
@@ -87,6 +95,22 @@ describe('KmSplits', () => {
     expect(screen.queryByRole('tab')).toBeNull()
   })
 
+  it('grades the reps against the planned rep pace it is handed', () => {
+    const reps = [split('interval_active', 240, 516, 140), split('interval_recovery', 60, 120), split('interval_active', 240, 471, 142)]
+    render(<KmSplits activity={activityWith(reps)} plannedRepPace={{ min: 470, max: 525 }} />)
+
+    expect(screen.getByTestId('band-header').textContent).toBe(t.activity.splits.targetLabel('7:50–8:45'))
+    expect(screen.getByText('1/2')).toBeInTheDocument()
+  })
+
+  it('leaves the reps as plain laps when Overview grades them', () => {
+    const reps = [split('interval_active', 240, 516, 140), split('interval_recovery', 60, 120), split('interval_active', 240, 471, 142)]
+    render(<KmSplits activity={activityWith(reps)} plannedRepPace={{ min: 470, max: 525 }} repsOnOverview />)
+
+    expect(screen.queryByTestId('interval-set')).toBeNull()
+    expect(screen.queryByTestId('rep-track')).toBeNull()
+  })
+
   it('totals every split row', () => {
     const { container } = render(
       <KmSplits activity={activityWith([split('lap', 300, 1000, 150), split('lap', 300, 1000, 150)])} />,
@@ -96,6 +120,20 @@ describe('KmSplits', () => {
     const totalRow = container.querySelector('.border-t')!
     expect(within(totalRow as HTMLElement).getByText('2.00')).toBeInTheDocument()
     expect(within(totalRow as HTMLElement).getByText('10:00')).toBeInTheDocument()
+  })
+
+  it("totals the laps with the run's own time and distance, rounded as the header rounds them", () => {
+    const activity = { ...activityWith([split('lap', 1741.6, 5755, 150), split('lap', 1741.6, 5755, 150)]), distanceKm: 11.51, durationSeconds: 3483 }
+    const { container } = render(<KmSplits activity={activity} />)
+    const totalRow = container.querySelector('.border-t') as HTMLElement
+    expect(within(totalRow).getByText('11.5')).toBeInTheDocument()
+    expect(within(totalRow).getByText('58:03')).toBeInTheDocument()
+  })
+
+  it("gives the total the run's own pace, as the header shows it", () => {
+    const activity = { ...activityWith([split('lap', 1950, 6500, 150), split('lap', 1950, 6500, 150)]), distanceKm: 13, durationSeconds: 3896, paceSecPerKm: 300 }
+    const { container } = render(<KmSplits activity={activity} />)
+    expect(within(container.querySelector('.border-t') as HTMLElement).getByText('5:00')).toBeInTheDocument()
   })
 
   it('colours the segment labels the way the plan structure bar does', () => {
@@ -259,7 +297,7 @@ describe('per-km splits', () => {
 
     const fastest = screen.getByTestId('fastest-km')
     expect(fastest.textContent).toBe(`${t.activity.splits.fastest} ${t.activity.splits.fastestKm(1, '4:00')}`)
-    expect(fastest.querySelector('b')!.className).toContain('text-accent-text')
+    expect(fastest.querySelector('b')!.className).toContain('text-foreground')
     expect(screen.getByTestId('split-verdict').textContent).toBe(t.activity.splits.positiveSplit('+0:30'))
   })
 
@@ -301,10 +339,10 @@ describe('per-km splits', () => {
 
     const rows = screen.getAllByTestId('km-split')
     expect(rows.map((row) => row.hasAttribute('data-fastest'))).toEqual([true, false, false])
-    expect(rows[0]!.children[1]!.className).toContain('text-accent-text')
-    expect(rows[1]!.children[1]!.className).not.toContain('text-accent-text')
+    expect(rows[0]!.children[1]!.className).toContain('font-semibold')
+    expect(rows[1]!.children[1]!.className).not.toContain('font-semibold')
     const bars = screen.getAllByTestId('km-bar')
-    expect(bars[0]!.style.background).toBe('var(--accent)')
+    expect(bars[0]!.style.background).toBe('var(--data-done)')
     expect(bars[1]!.style.background).not.toContain('accent')
     // The stream smoothed as the Charts tab draws it: up on km 1, down later.
     const climbs = screen.getAllByTestId('km-elev').map((el) => el.textContent!)

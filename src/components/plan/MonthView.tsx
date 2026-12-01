@@ -1,26 +1,23 @@
 'use client'
 
 import { useMemo, type CSSProperties, type MouseEvent } from 'react'
-import { ChevronRight } from 'lucide-react'
 import type { ActivityType, PlannedWorkout } from '@/domain/activity/types'
 import type { PlanRun } from './planRun'
 import type { PlanPhaseRange } from '@/application/usecases/GetTrainingPlan'
-import { isKeyPrescription } from '@/components/coaching/presentation'
 import { cardClass } from '@/components/ui/Card'
 import { zoneColor } from '@/lib/colors'
 import { ZONE_TILE_SHARE } from '@/lib/themeTokens'
-import { isoDate, startOfWeek } from '@/lib/calendarDate'
-import { formatDate, formatRanKm, formatWeekday } from '@/lib/formatters'
+import { DAY_MS, isoDate, startOfWeek } from '@/lib/calendarDate'
+import { formatDate, formatRanKm, formatPlannedKm } from '@/lib/formatters'
 import { cn } from '@/lib/utils'
 import { t } from '@/i18n'
 import type { PlanCoachingView, PlanPrescriptionView } from './planCoachingView'
-import { PlanPeriodNav } from './PlanPeriodNav'
+import { PeriodRow, PeriodTotal } from '@/components/ui/PeriodRow'
+import { GlassLayers, glassClass } from '@/components/ui/GlassSurface'
 import { monthDays, type MonthDayState } from '@/domain/training/monthDays'
 import { useSkippedDays } from '@/lib/skippedDays'
 import { planPhaseSpans, spanOfWeek, spanWeeks, type PhaseSpan } from './planPhaseSpans'
 import { dayKind, kindColor, kindLetter, type DayKind } from './sessionKind'
-import { sessionTitle } from './sessionTitle'
-import { formatWeekKm } from './weekPlanDays'
 
 interface Props {
   year: number
@@ -30,6 +27,8 @@ interface Props {
   byDateCoach?: ReadonlyMap<string, PlanPrescriptionView[]>
   coaching?: PlanCoachingView | null
   planPhaseRanges?: PlanPhaseRange[]
+  /** The Goals page's km for this month; null without a distance goal. */
+  goalKm?: number | null
   today: string
   atPresent: boolean
   onToday: () => void
@@ -89,32 +88,40 @@ function tileStyle(cell: Cell): CSSProperties | null {
       border: `1px solid color-mix(in srgb, ${color} 50%, transparent)`,
     }
   if (cell.state === 'planned') return { border: `1px dashed ${color}` }
-  if (cell.state === 'missed') return { border: '1px dashed var(--warn)' }
+  if (cell.state === 'missed') return { border: '1px dashed var(--muted-foreground)' }
   return null
 }
 
 function tileFigure(cell: Cell): string | null {
   if (cell.ranKm > 0) return formatRanKm(cell.ranKm)
   if (!cell.planned) return null
-  return cell.planned.km !== null ? formatWeekKm(cell.planned.km) : cell.planned.minutes !== null ? t.plan.steps.minutes(cell.planned.minutes) : null
+  return cell.planned.km !== null ? formatPlannedKm(cell.planned.km) : cell.planned.minutes !== null ? t.plan.steps.minutes(cell.planned.minutes) : null
 }
 
-function nextKeySession(
-  from: string,
+// Sessions this close still read as one plan; a longer gap is a plan that stopped.
+const PLAN_GAP_DAYS = 7
+
+const daysBetween = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS)
+
+/** The stretch of plan around the month's first and last session, reaching past the month's edges. */
+function planExtent(
+  first: string,
+  last: string,
   byDatePlanned: Map<string, PlannedWorkout>,
-  byDateCoach?: ReadonlyMap<string, PlanPrescriptionView[]>,
-): { date: string; title: string } | null {
-  const dates = [...new Set([...byDatePlanned.keys(), ...(byDateCoach?.keys() ?? [])])].filter((d) => d >= from).sort()
-  for (const date of dates) {
-    const coach = byDateCoach?.get(date)?.find((v) => v.state !== 'cancelled')
-    if (coach) {
-      if (isKeyPrescription(coach.prescription)) return { date, title: coach.prescription.shortName ?? coach.prescription.title }
-      continue
-    }
-    const plan = byDatePlanned.get(date)
-    if (plan?.type && plan.type !== 'Base') return { date, title: sessionTitle(plan.name, plan.type) ?? t.activityTypes[plan.type] }
-  }
-  return null
+  byDateCoach: ReadonlyMap<string, PlanPrescriptionView[]> | undefined,
+  coaching: PlanCoachingView | null,
+): { from: string; to: string } {
+  const dates = [
+    ...new Set([
+      ...[...byDatePlanned.keys(), ...(byDateCoach?.keys() ?? [])].filter((date) => plannedFor(date, byDatePlanned, byDateCoach) !== null),
+      ...(coaching ? [coaching.plan.block.startDate, coaching.plan.block.endDate] : []),
+    ]),
+  ].sort()
+  let from = first
+  let to = last
+  for (const date of [...dates].reverse()) if (date < from && daysBetween(date, from) <= PLAN_GAP_DAYS) from = date
+  for (const date of dates) if (date > to && daysBetween(to, date) <= PLAN_GAP_DAYS) to = date
+  return { from, to }
 }
 
 const QUALITY_ORDER: ActivityType[] = ['Tempo', 'Threshold', 'VO2Max', 'Anaerobic', 'Sprint', 'Race']
@@ -131,6 +138,7 @@ export function MonthView({
   byDateCoach,
   coaching = null,
   planPhaseRanges = [],
+  goalKm = null,
   today,
   atPresent,
   onToday,
@@ -145,7 +153,7 @@ export function MonthView({
   const currentSpan = spanOfWeek(spans, isoDate(startOfWeek(new Date(`${today}T00:00:00`))))
 
   const skipped = useSkippedDays()
-  const { rows, ranKm, plannedKm, planSpan, ranInPlanKm, qualityTypes, hasLong } = useMemo(() => {
+  const { rows, planEnd, ranKm, plannedKm, planSpan, ranInPlanKm, qualityTypes, hasLong } = useMemo(() => {
     const first = new Date(year, month, 1)
     const startOffset = (first.getDay() || 7) - 1
     const daysInMonth = new Date(year, month + 1, 0).getDate()
@@ -185,7 +193,9 @@ export function MonthView({
       const span = spanOfWeek(spans, monday)
       const label =
         span && span !== previous
-          ? span.startDate < monday && r === 0
+          ? span.key === 'general'
+            ? span.shortName
+            : span.startDate < monday && r === 0
             ? t.plan.month.phaseEnds(span.shortName, formatDate(span.endDate, { style: 'bare' }))
             : t.plan.month.phaseWeeks(span.shortName, spanWeeks(span))
           : null
@@ -201,64 +211,102 @@ export function MonthView({
         future: monday > today,
       })
     }
-    // A plan that starts partway through the month can't be measured against
-    // the whole month's km.
     const covered = rows.flatMap((row) => row.cells).filter((c) => !c.outside && c.planned !== null)
-    const firstPlanned = covered[0]
-    const lastPlanned = covered[covered.length - 1]
-    const ranInPlanKm = covered.reduce((sum, c) => sum + c.ranKm, 0)
-    const planSpan =
-      firstPlanned && lastPlanned && (firstPlanned.date > monthStart || lastPlanned.date < monthEnd)
-        ? { from: firstPlanned.date, to: lastPlanned.date }
-        : null
-    return { rows, ranKm, plannedKm, planSpan, ranInPlanKm, qualityTypes: QUALITY_ORDER.filter((type) => quality.has(type)), hasLong }
-  }, [year, month, monthStart, monthEnd, byDate, byDatePlanned, byDateCoach, spans, today, skipped])
+    const extent = covered.length ? planExtent(covered[0]!.date, covered.at(-1)!.date, byDatePlanned, byDateCoach, coaching) : null
+    const from = extent && extent.from > monthStart ? extent.from : monthStart
+    const to = extent && extent.to < monthEnd ? extent.to : monthEnd
+    const ranInPlanKm = rows.flatMap((row) => row.cells).filter((c) => !c.outside && c.date >= from && c.date <= to).reduce((sum, c) => sum + c.ranKm, 0)
+    const planSpan = extent && (from > monthStart || to < monthEnd) ? { from, to: extent.to } : null
+    const lastPlanned = [...byDatePlanned.keys(), ...(byDateCoach?.keys() ?? [])]
+      .filter((date) => plannedFor(date, byDatePlanned, byDateCoach) !== null)
+      .sort()
+      .at(-1) ?? null
+    let shown = rows.length
+    while (lastPlanned && shown > 0 && rows[shown - 1]!.future && rows[shown - 1]!.monday > lastPlanned && rows[shown - 1]!.ranKm === 0) shown--
+    const planEnd = shown < rows.length ? lastPlanned : null
+    return {
+      rows: rows.slice(0, shown),
+      planEnd,
+      ranKm,
+      plannedKm,
+      planSpan,
+      ranInPlanKm,
+      qualityTypes: QUALITY_ORDER.filter((type) => quality.has(type)),
+      hasLong,
+    }
+  }, [year, month, monthStart, monthEnd, byDate, byDatePlanned, byDateCoach, coaching, spans, today, skipped])
 
-  /** The km the plan's own days got, so the two sides of "of" are the same days. */
+  /** Every run inside the plan's stretch of the month, so the two sides of "of" cover the same days. */
   const againstPlanKm = planSpan === null ? ranKm : ranInPlanKm
 
-  const phaseColor = (span: PhaseSpan | null) => (!span ? 'transparent' : span === currentSpan ? 'var(--accent)' : 'var(--zone-1)')
+  const phaseColor = (span: PhaseSpan | null) => (!span ? 'transparent' : span === currentSpan ? 'var(--plan-phase)' : 'var(--zone-1)')
 
   function openRow(row: Row, event: MouseEvent<HTMLButtonElement>) {
     const date = (event.target as HTMLElement).closest<HTMLElement>('[data-date]')?.dataset.date
     onSelectDay(date ?? (row.current ? today : row.monday))
   }
 
-  const monthName = formatDate(monthStart, { precision: 'month', style: 'full', year: 'never' })
-  const key = monthEnd >= today ? nextKeySession(monthStart > today ? monthStart : today, byDatePlanned, byDateCoach) : null
+  const spelled = formatDate(monthStart, { precision: 'month', style: 'full', year: 'never' })
+  // French months are lowercase mid-sentence; as a title the month opens the line.
+  const monthName = spelled.charAt(0).toLocaleUpperCase(t.locale) + spelled.slice(1)
   const m = t.plan.month
+  const hasGoal = goalKm !== null && goalKm > 0
+  const target = hasGoal ? { ran: ranKm, km: goalKm } : plannedKm > 0 ? { ran: againstPlanKm, km: plannedKm } : null
+  const covers = planSpan && m.planCovers(formatDate(planSpan.from, { style: 'bare', year: 'never' }), formatDate(planSpan.to, { style: 'bare', year: 'never' }))
+  const planLine = (hasGoal
+    ? [covers, plannedKm > 0 && formatPlannedKm(plannedKm) !== formatPlannedKm(goalKm) ? m.plannedKm(formatPlannedKm(plannedKm)) : null]
+    : [covers, covers && ranKm !== againstPlanKm ? m.monthTotal(formatRanKm(ranKm)) : null]
+  ).filter(Boolean).join(' · ')
 
   return (
     <div className="flex flex-col gap-3.5">
-      <PlanPeriodNav
+      <PeriodRow
         label={formatDate(monthStart, { precision: 'month', style: 'full', year: 'always' })}
+        today={atPresent ? null : { label: t.plan.today, onClick: onToday }}
+        prevLabel={t.plan.prevPeriod}
+        nextLabel={t.plan.nextPeriod}
         onPrev={onPrev}
         onNext={onNext}
-        nextDisabled={atPresent && !canGoForward}
-        onToday={atPresent ? null : onToday}
+        nextDisabled={!canGoForward}
+        total={
+          <span data-testid="month-total">
+            {ranKm > 0 || plannedKm === 0 ? (
+              <PeriodTotal done={formatRanKm(ranKm)} unit={t.units.km} />
+            ) : (
+              <PeriodTotal done={formatPlannedKm(plannedKm)} unit={`${t.units.km} ${m.plannedWord}`} />
+            )}
+          </span>
+        }
       />
 
       <div>
-        <div className={cn(GRID, 'pb-1.5 pl-[3px] text-center text-[11px] text-muted-foreground')} aria-hidden>
+        <div className={cn(GRID, 'pb-1.5 pl-3.5 pr-1.5 text-center text-[11px] text-muted-foreground')} aria-hidden>
           {t.plan.weekdays.map((d, i) => (
             <span key={i}>{d.slice(0, 1)}</span>
           ))}
           <span className="pr-1 text-right">{t.units.km}</span>
         </div>
 
-        <div className="flex flex-col gap-1.5" data-testid="month-grid">
+        <div className="flex flex-col gap-1" data-testid="month-grid">
           {rows.map((row) => (
             <div key={row.monday}>
               {row.label && (
                 <p
                   data-testid="month-phase-label"
-                  className="flex items-center gap-1.5 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-[0.08em]"
-                  style={{ color: row.span === currentSpan ? 'var(--accent-text)' : 'var(--zone-1-text)' }}
+                  className="flex items-center gap-1.5 pb-1 pl-1.5 pt-2 text-[11px] font-semibold uppercase tracking-[0.08em]"
+                  style={{ color: row.span === currentSpan ? 'var(--plan-phase-text)' : 'var(--zone-1-text)' }}
                 >
                   <span aria-hidden className="size-1.5 rounded-full" style={{ background: phaseColor(row.span) }} />
                   {row.label}
                 </p>
               )}
+              <div className="relative pl-2">
+              <span
+                aria-hidden
+                data-testid="month-phase-bar"
+                className="absolute bottom-[3px] left-0 top-[3px] w-[3px] rounded-sm"
+                style={{ background: phaseColor(row.span) }}
+              />
               <button
                 type="button"
                 data-testid="month-week"
@@ -266,11 +314,19 @@ export function MonthView({
                 onClick={(event) => openRow(row, event)}
                 aria-label={m.weekLabel(
                   formatDate(row.monday, { style: 'bare' }),
-                  row.plannedKm > 0 ? `${formatRanKm(row.ranKm)} ${t.plan.weekRow.kmOf(formatWeekKm(row.plannedKm))}` : `${formatRanKm(row.ranKm)} ${t.units.km}`,
+                  row.future
+                    ? m.plannedKm(formatPlannedKm(row.plannedKm))
+                    : row.plannedKm > 0
+                      ? `${formatRanKm(row.ranKm)} ${t.plan.weekRow.kmOf(formatPlannedKm(row.plannedKm))}`
+                      : `${formatRanKm(row.ranKm)} ${t.units.km}`,
                 )}
-                className={cn(GRID, 'w-full items-center rounded-r-xl border-l-[3px] py-1.5 text-left transition-colors hover:bg-[var(--surface-2)]', row.current && 'bg-card')}
-                style={{ borderLeftColor: phaseColor(row.span) }}
+                className={cn(
+                  GRID,
+                  'min-h-[52px] w-full items-center rounded-[14px] px-1.5 py-1 text-left transition-colors',
+                  row.current ? glassClass('bar') : 'hover:bg-[var(--surface-2)]',
+                )}
               >
+                {row.current && <GlassLayers />}
                 {row.cells.map((cell) => {
                   const isToday = cell.date === today
                   const figure = tileFigure(cell)
@@ -285,8 +341,8 @@ export function MonthView({
                     >
                       <span
                         className={cn(
-                          'flex size-[22px] items-center justify-center rounded-full text-xs tabular-nums',
-                          isToday ? 'bg-accent font-semibold text-accent-foreground' : 'text-foreground',
+                          'flex h-[18px] items-center justify-center text-[11px] tabular-nums',
+                          isToday ? 'font-bold text-accent-text' : 'text-muted-foreground',
                         )}
                       >
                         {Number(cell.date.slice(8))}
@@ -295,7 +351,7 @@ export function MonthView({
                         data-testid="month-tile"
                         className={cn(
                           'box-border flex h-[34px] w-full max-w-[40px] items-center justify-center rounded-[9px] text-xs font-semibold tabular-nums',
-                          cell.state === 'missed' ? 'text-[var(--warn)]' : 'text-foreground',
+                          cell.state === 'missed' ? 'text-muted-foreground' : 'text-foreground',
                         )}
                         style={style ?? undefined}
                       >
@@ -316,15 +372,35 @@ export function MonthView({
                   )
                 })}
                 <span data-testid="month-week-total" className="flex min-w-0 flex-col items-end pr-1 leading-tight tabular-nums">
-                  <span className={cn('text-sm font-semibold', row.future ? 'text-muted-foreground' : row.current ? 'text-accent-text' : 'text-foreground')}>
-                    {row.future ? '–' : formatRanKm(row.ranKm)}
-                  </span>
-                  {row.plannedKm > 0 && <span className="text-[11px] text-muted-foreground">/ {formatWeekKm(row.plannedKm)}</span>}
+                  {row.current && row.ranKm === 0 ? (
+                    <>
+                      {row.plannedKm > 0 && <span className="text-[13px] font-bold text-muted-foreground">{formatPlannedKm(row.plannedKm)}</span>}
+                      <span className="text-[11px] font-medium text-muted-foreground">{m.plannedWord}</span>
+                    </>
+                  ) : row.future ? (
+                    row.plannedKm > 0 && (
+                      <>
+                        <span className="text-[13px] font-bold text-muted-foreground">{formatPlannedKm(row.plannedKm)}</span>
+                        <span className="text-[11px] font-medium text-muted-foreground">{m.plannedWord}</span>
+                      </>
+                    )
+                  ) : row.ranKm === 0 && row.plannedKm === 0 ? null : (
+                    <>
+                      <span className="text-[13px] font-bold text-foreground">{formatRanKm(row.ranKm)}</span>
+                      {row.plannedKm > 0 && <span className="text-[11px] font-medium text-muted-foreground">/ {formatPlannedKm(row.plannedKm)}</span>}
+                    </>
+                  )}
                 </span>
               </button>
+              </div>
             </div>
           ))}
         </div>
+        {planEnd && (
+          <p data-testid="month-plan-end" className="mt-2.5 rounded-[18px] border border-dashed border-border px-4 py-3 text-center text-[13px] text-muted-foreground">
+            {m.noneAfter(formatDate(planEnd, { style: 'bare', year: 'never' }))}
+          </p>
+        )}
       </div>
 
       <div className="flex flex-wrap gap-x-3.5 gap-y-1.5 text-xs text-muted-foreground" data-testid="month-legend">
@@ -347,36 +423,17 @@ export function MonthView({
 
       <section className={cardClass({ className: 'flex flex-col gap-2.5' })} data-testid="month-summary">
         <h2 className="text-headline text-foreground">{monthName}</h2>
-        {plannedKm > 0 && (
+        {target && (
           <div aria-hidden className="h-2 overflow-hidden rounded-full bg-[var(--line-2)]">
-            <div className="h-full rounded-full bg-accent" style={{ width: `${Math.min(100, Math.round((againstPlanKm / plannedKm) * 100))}%` }} />
+            <div className="h-full rounded-full bg-[var(--data-done)]" data-testid="month-plan-fill" style={{ width: `${Math.min(100, Math.round((target.ran / target.km) * 100))}%` }} />
           </div>
         )}
         <p className="text-xs text-muted-foreground" data-testid="month-km">
-          {plannedKm > 0 ? m.kmOf(formatRanKm(againstPlanKm), formatWeekKm(plannedKm)) : `${formatRanKm(ranKm)} ${t.units.km}`}
-          {plannedKm > 0 && planSpan !== null && (
-            <>
-              {' · '}
-              {m.planCovers(formatDate(planSpan.from, { style: 'bare', year: 'never' }), formatDate(planSpan.to, { style: 'bare', year: 'never' }))}
-              {' · '}
-              {m.monthTotal(formatRanKm(ranKm))}
-            </>
-          )}
+          {target === null
+            ? `${formatRanKm(ranKm)} ${t.units.km}`
+            : (hasGoal ? m.runGoal : m.runPlanned)(formatRanKm(target.ran), formatPlannedKm(target.km))}
         </p>
-        {key && (
-          <button
-            type="button"
-            onClick={() => onSelectDay(key.date)}
-            data-testid="month-next-key"
-            className="-mx-1 mt-1 flex items-center justify-between gap-3 rounded-lg border-t border-border px-1 pt-3 text-left"
-          >
-            <span className="flex min-w-0 flex-col">
-              <span className="text-xs text-muted-foreground">{m.nextKey}</span>
-              <span className="truncate text-[15px] font-semibold text-foreground">{`${formatWeekday(key.date, true)} · ${key.title}`}</span>
-            </span>
-            <ChevronRight size={18} aria-hidden="true" className="shrink-0 text-accent-text" />
-          </button>
-        )}
+        {planLine && <p className="-mt-1.5 text-xs text-muted-foreground" data-testid="month-plan">{planLine}</p>}
       </section>
     </div>
   )

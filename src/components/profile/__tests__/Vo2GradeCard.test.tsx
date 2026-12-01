@@ -40,8 +40,8 @@ describe('Vo2GradeCard (v5.3 G1; 3.0 1j)', () => {
     expect(card.tagName).toBe('A')
     expect(card.getAttribute('href')).toBe('/athlete/vo2max')
     expect(screen.getByTestId('grade-letter').textContent).toBe('A−')
-    expect(screen.getByTestId('grade-letter').className).toContain('bg-[var(--accent-soft)]')
-    expect(screen.getByTestId('grade-letter').className).toContain('text-accent-text')
+    expect(screen.getByTestId('grade-letter').className).toContain('bg-[var(--track)]')
+    expect(screen.getByTestId('grade-letter').className).not.toContain('accent')
     expect(card.textContent).toContain(`54.0${t.vo2Grade.valueLabel}`)
     expect(screen.getByTestId('grade-band').textContent).toBe('Top 10% · men 20–29')
     expect(screen.getByTestId('grade-delta').textContent).toBe(`+0.8 ${t.vo2Grade.in30d}`)
@@ -108,5 +108,13 @@ describe('Vo2GradeTodayRow (G3)', () => {
     expect(screen.queryByTestId('vo2-grade-today')).toBeNull()
     rerender(<Vo2GradeTodayRow view={up('2026-10-07')} />)
     expect(screen.getByTestId('vo2-grade-today')).toBeInTheDocument()
+  })
+})
+
+describe('Vo2GradeCard during a reprise', () => {
+  it('shows the value alone, with no grade or percentile', () => {
+    render(<Vo2GradeCard view={GRADED} reprise />)
+    expect(screen.queryByTestId('grade-letter')).toBeNull()
+    expect(screen.getByTestId('grade-after-reprise').textContent).toBe(t.vo2Grade.afterReprise)
   })
 })

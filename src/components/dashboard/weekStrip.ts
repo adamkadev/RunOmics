@@ -1,20 +1,14 @@
 import type { ActivityType, PlannedWorkout } from '@/domain/activity/types'
 import type { CoachingWorkoutType, WorkoutBlock } from '@/domain/coaching/types'
 import type { WeekDayState, WeekTarget } from '@/domain/training/weekTarget'
+import { hasStrides } from '@/domain/activity/runKind'
 import { sessionZone, zoneColor } from '@/lib/colors'
-import { formatDate, formatNumber } from '@/lib/formatters'
-import { formatWeekKm } from '@/components/plan/weekPlanDays'
+import { formatDate, formatNumber, formatPlannedKm } from '@/lib/formatters'
 import { t } from '@/i18n'
 
 interface CoachDay {
   state: string
   prescription: { date: string; type: CoachingWorkoutType; blocks: readonly WorkoutBlock[] }
-}
-
-function hasStrides(blocks: readonly WorkoutBlock[]): boolean {
-  return blocks.some((block) =>
-    block.kind === 'repeat' ? block.steps.some((step) => step.kind === 'strides') : block.kind === 'strides',
-  )
 }
 
 /** In Plan's priority (the coach's over Garmin's, a cancelled one is no plan), so the strip names the day Plan draws. */
@@ -51,6 +45,8 @@ export interface WeekStripDay {
   letter: string
   state: WeekDayState
   isToday: boolean
+  /** No run on it and none to come, a session moved off it included: its letter dims. */
+  idle: boolean
   /** Run km on a day run, planned km on a day to come or missed; null on rest, a session run on another day, or none given. */
   km: number | null
   /** The km as the circle writes it: "12.8" run, "13" planned. */
@@ -75,7 +71,7 @@ export function weekStripDays(days: WeekTarget['days'], today: string, kinds: Re
           ? typeKind(day.type)
           : (kinds[day.date] ?? typeKind(day.type))
     // One decimal at most: a 34 pt circle holds "9.2", not "9.23".
-    const kmText = km === null ? null : day.state === 'done' ? formatNumber(km, 1) : formatWeekKm(km)
+    const kmText = km === null ? null : day.state === 'done' ? formatNumber(km, 1) : formatPlannedKm(km)
     const isToday = day.date === today
     const state = [t.sessionState[day.state], isToday ? t.sessionState.today : null].filter(Boolean).join(' · ')
     const weekday = t.plan.weekdays[i] ?? ''
@@ -85,6 +81,7 @@ export function weekStripDays(days: WeekTarget['days'], today: string, kinds: Re
       letter: weekday.charAt(0).toUpperCase(),
       state: day.state,
       isToday,
+      idle: !isToday && day.runs === 0 && day.state !== 'planned',
       km,
       kmText,
       color: zoneColor(sessionZone(day)),

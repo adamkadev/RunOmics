@@ -5,8 +5,8 @@ import { cardClass } from '@/components/ui/Card'
 import { GlossaryTerm, type GlossaryKey } from '@/components/ui/GlossaryTerm'
 import { Legend, LegendItem } from '@/components/ui/Legend'
 import { STAT_TONE_CLASS, type StatTone } from '@/components/ui/Stat'
-import { zoneColor, type SessionZone } from '@/lib/colors'
-import { formatDecimal, formatDeltaFixed } from '@/lib/formatters'
+import { hrZoneColor, type SessionZone } from '@/lib/colors'
+import { formatDecimal, formatDeltaPercent, formatPercent } from '@/lib/formatters'
 import { cn } from '@/lib/utils'
 import { t } from '@/i18n'
 
@@ -79,10 +79,15 @@ function Row({ term, label, value, word, tone, onClick, actionLabel }: {
   )
 }
 
+/** Whether the card has anything to draw, so the page can leave its section link out. */
+export function hasRunEffort({ hrZones, aer, ana, decoupling }: Omit<Props, 'onShowCharts'>): boolean {
+  return hrZones.some((z) => z.percent >= MIN_ZONE_PCT) || scored(aer) || scored(ana) || !!decoupling
+}
+
 export function RunEffortCard({ hrZones, aer, ana, decoupling, onShowCharts }: Props) {
   const zones = [...hrZones].sort((a, b) => a.zone - b.zone).filter((z) => z.percent >= MIN_ZONE_PCT)
   const hasEffect = scored(aer) || scored(ana)
-  if (zones.length === 0 && !hasEffect && !decoupling) return null
+  if (!hasRunEffort({ hrZones, aer, ana, decoupling })) return null
 
   const d = t.activity.decoupling
   const decouplingHeld = decoupling ? decoupling.percent < 0 || decoupling.drift === 'stable' : true
@@ -100,16 +105,16 @@ export function RunEffortCard({ hrZones, aer, ana, decoupling, onShowCharts }: P
               <span
                 key={zone.zone}
                 className="h-full rounded-full"
-                style={{ flexGrow: zone.percent, flexBasis: 0, background: zoneColor(zone.zone as SessionZone) }}
+                style={{ flexGrow: zone.percent, flexBasis: 0, background: hrZoneColor(zone.zone as SessionZone) }}
               />
             ))}
           </div>
           <Legend className="gap-x-[18px]">
             {zones.map((zone) => (
-              <LegendItem key={zone.zone} swatch="square" color={zoneColor(zone.zone as SessionZone)}>
+              <LegendItem key={zone.zone} swatch="square" color={hrZoneColor(zone.zone as SessionZone)}>
                 <span>
                   {`Z${zone.zone} ${t.zoneLabels[zone.zone] ?? ''} `}
-                  <b className="font-semibold text-foreground">{Math.round(zone.percent)}%</b>
+                  <b className="font-semibold text-foreground">{formatPercent(zone.percent)}</b>
                 </span>
               </LegendItem>
             ))}
@@ -141,7 +146,7 @@ export function RunEffortCard({ hrZones, aer, ana, decoupling, onShowCharts }: P
             <Row
               term="decoupling"
               label={t.glossary.decoupling.term}
-              value={`${formatDeltaFixed(decoupling.percent, 1)}%`}
+              value={formatDeltaPercent(decoupling.percent, 1)}
               word={decouplingHeld ? d.held : d.faded}
               tone={decouplingHeld ? 'pos' : 'warn'}
               onClick={onShowCharts}

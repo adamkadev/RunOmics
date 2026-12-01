@@ -8,8 +8,8 @@ function AreaPicker() {
   return (
     <ClusterPanel
       rows={[
-        { idx: 0, runs: 12, km: 96, sharePercent: 82 },
-        { idx: 1, runs: 3, km: 21, sharePercent: 18 },
+        { idx: 0, runs: 12, km: 96, sharePercent: 82, share: 0.82 },
+        { idx: 1, runs: 3, km: 21, sharePercent: 18, share: 0.18 },
       ]}
       names={['Riverside', 'Old town']}
       selectedIdx={0}
@@ -95,8 +95,6 @@ describe('the map filter chips', () => {
   })
 
   it('follow their chip when the rail scrolls, rather than closing', () => {
-    // The tap that opens a chip partly outside the rail scrolls it into view
-    // after the menu has opened.
     const rail = inScrollingRail(<AreaPicker />)
     const { chip, menu } = openMenu(new RegExp(t.pages.map.area))
     vi.spyOn(chip, 'getBoundingClientRect').mockReturnValue({ left: 100, right: 200, bottom: 50 } as DOMRect)
@@ -105,24 +103,25 @@ describe('the map filter chips', () => {
 
     expect(chip).toHaveAttribute('aria-expanded', 'true')
     expect(menu.style.top).toBe('54px')
-    expect(menu.style.left).toBe('100px')
+    expect(menu.style.right).toBe(`${window.innerWidth - 200}px`)
   })
 
-  it('draw the area as a glass pill that takes the room left and cuts a long name', () => {
+  it('draw the area as a glass pill sized to its name, cutting one too long for the room left', () => {
     render(<AreaPicker />)
     const chip = screen.getByRole('button', { name: new RegExp(t.pages.map.area) })
     expect(chip.className).toMatch(/(^|\s)lg(\s|$)/)
-    expect(chip.className).toContain('flex-1')
+    expect(chip.className).not.toMatch(/(^|\s)flex-1(\s|$)/)
+    expect(chip.className).toContain('max-w-full')
     expect(chip.className).toContain('min-w-0')
     expect(chip.querySelector('span.truncate')!.textContent).toBe('Riverside')
   })
 
-  it('open the area list under the start of its chip, and close it from its own button', () => {
+  it('open the area list under the end of its chip, at the right of the map, and close it from its own button', () => {
     inScrollingRail(<AreaPicker />)
     const { chip, menu } = openMenu(new RegExp(t.pages.map.area))
 
-    expect(menu.style.left).not.toBe('')
-    expect(menu.style.right).toBe('')
+    expect(menu.style.right).not.toBe('')
+    expect(menu.style.left).toBe('')
     expect(menu).toHaveTextContent('82%')
     fireEvent.click(screen.getByRole('button', { name: t.common.close }))
     expect(chip).toHaveAttribute('aria-expanded', 'false')
@@ -130,10 +129,10 @@ describe('the map filter chips', () => {
 
   it('fold the small areas into one row that opens in place', () => {
     const rows = [
-      { idx: 0, runs: 142, km: 1216, sharePercent: 49 },
-      { idx: 1, runs: 129, km: 1067, sharePercent: 43 },
-      { idx: 2, runs: 15, km: 120, sharePercent: 5 },
-      { idx: 3, runs: 8, km: 79, sharePercent: 3 },
+      { idx: 0, runs: 142, km: 1216, sharePercent: 49, share: 0.49 },
+      { idx: 1, runs: 129, km: 1067, sharePercent: 43, share: 0.43 },
+      { idx: 2, runs: 15, km: 120, sharePercent: 5, share: 0.05 },
+      { idx: 3, runs: 8, km: 79, sharePercent: 3, share: 0.03 },
     ]
     inScrollingRail(<ClusterPanel rows={rows} names={['Metz', 'Strasbourg', 'George Town', 'Nancy']} selectedIdx={0} onSelect={() => {}} />)
     const { menu } = openMenu(new RegExp(t.pages.map.area))

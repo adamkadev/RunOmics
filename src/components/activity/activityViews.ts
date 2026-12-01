@@ -1,14 +1,15 @@
 import type { Activity, ActivitySplit, ActivityType, PlannedWorkout, WorkoutStep } from '@/domain/activity/types'
-import { runVerdictTone } from '@/domain/activity/runVerdict'
+import { sessionRunType } from '@/domain/activity/effectiveType'
+import type { RunRecord } from '@/domain/race/records'
 import { COACHING_TO_ACTIVITY_TYPE, type WorkoutPrescription } from '@/domain/coaching/types'
 import { repSet } from '@/domain/activity/repSet'
-import type { ShareActivity, ShareReps } from '@/lib/shareCardStats'
+import { prescribedRepPace } from '@/domain/coaching/repPace'
+import type { ShareActivity, ShareReps, ShareStrides } from '@/lib/shareCardStats'
 import { pickDefined } from '@/components/pickDefined'
 import { workoutSummary } from '@/components/plan/workoutSummary'
 import { prescriptionDistanceMeters, prescriptionDuration, prescriptionStructure } from '@/components/coaching/presentation'
-import { activityTitle, intendedType } from '@/lib/activityTitle'
-import { hillyGap } from '@/domain/activity/gradeAdjusted'
-import { sessionForRun } from '@/domain/coaching/sessionForRun'
+import { activityTitle, intendedType, sessionLabel, withoutRaceWord } from '@/lib/activityTitle'
+import { plannedSessionForRun, type RunSession } from '@/domain/coaching/sessionForRun'
 
 /** Only the fields a client component reads: every field handed to it goes into the page payload, drawn or not. */
 const DETAIL_FIELDS = [
@@ -32,8 +33,6 @@ const DETAIL_FIELDS = [
   'elevationProfile',
   'hrSamples',
   'paceSamples',
-  'gapSecPerKm',
-  'gapSamples',
   'cadenceSamples',
   'cadenceSpm',
   'groundContactMs',
@@ -55,19 +54,15 @@ const SHARE_FIELDS = [
   'elevationGain',
   'route',
   'hrZones',
+  'hrSamples',
+  'paceSamples',
   'type',
 ] as const satisfies readonly (keyof ShareActivity)[]
 
 export type ActivityDetailView = Pick<Activity, (typeof DETAIL_FIELDS)[number]>
 
-/** A flat run's grade-adjusted pace is its pace again, so it stays off the page. */
 export function activityDetailView(activity: Activity): ActivityDetailView {
-  const view = pickDefined(activity, DETAIL_FIELDS)
-  if (hillyGap(activity) === null) {
-    delete view.gapSecPerKm
-    delete view.gapSamples
-  }
-  return view
+  return pickDefined(activity, DETAIL_FIELDS)
 }
 
 /** The kinds of run whose laps are reps worth leading with; strides on an easy run are not. */
@@ -81,13 +76,10 @@ function paceOf(text: string | undefined): number | null {
 
 /** Falls back to the planned workout the watch carried: a run the coach matched to nothing still has the band it beeped at. */
 function repTarget(prescription: WorkoutPrescription | null, planned: PlannedWorkout | null): ShareReps['target'] {
+  const guide = prescribedRepPace(prescription)
+  if (guide) return guide
   const named = paceOf(prescription?.structure?.targetPace)
   if (named !== null) return { min: named, max: named }
-  for (const block of prescription?.blocks ?? []) {
-    if (block.kind !== 'repeat') continue
-    const pace = block.steps.find((step) => step.kind === 'effort')?.target.paceSecPerKm
-    if (pace) return { min: Math.round(pace.min), max: Math.round(pace.max) }
-  }
   const step = planned?.steps?.find((item: WorkoutStep) => item.kind === 'effort' && item.paceSecPerKm)
   const band = step?.paceSecPerKm
   return band ? { min: Math.round(band[0]), max: Math.round(band[1]) } : null
@@ -127,24 +119,47 @@ export function shareReps(
   }
 }
 
+export function shareStrides(activity: Pick<Activity, 'type' | 'splits'>): ShareStrides | null {
+  if (isIntervalType(activity.type) || !activity.splits) return null
+  const set = repSet(activity.splits)
+  if (!set?.strides) return null
+  const windows = repWindows(activity.splits, set.reps.length)
+  return windows.length ? { count: set.reps.length, windows } : null
+}
+
 /**
  * A threshold session the watch filed as tempo, its heart rate too low by Garmin's reading, is still shown as a
  * threshold session; the run itself keeps the watch's type, which analytics and filters read.
  */
 export function shownType(activity: Pick<Activity, 'type' | 'description'>, session: WorkoutPrescription | null): ActivityType {
-  return session ? COACHING_TO_ACTIVITY_TYPE[session.type] : intendedType(activity)
+  return session ? sessionRunType(session.type, activity) : intendedType(activity)
 }
 
-export function sessionTypes(
-  workouts: readonly { prescription: WorkoutPrescription; activityId: string | null }[],
-  activities: readonly Pick<Activity, 'id' | 'date' | 'type' | 'description'>[],
-): Record<string, ActivityType> {
+type SessionRun = Pick<Activity, 'id' | 'date' | 'type' | 'description'>
+
+function runSessions(workouts: readonly RunSession[], activities: readonly SessionRun[]): [SessionRun, WorkoutPrescription | null][] {
+  const days = new Set(activities.map((activity) => activity.date.slice(0, 10)))
+  return activities.map((activity) => [activity, plannedSessionForRun(activity, workouts, (day) => days.has(day))])
+}
+
+export function sessionTypes(workouts: readonly RunSession[], activities: readonly SessionRun[]): Record<string, ActivityType> {
   const types: Record<string, ActivityType> = {}
-  for (const activity of activities) {
-    const type = shownType(activity, sessionForRun(activity, workouts))
+  for (const [activity, session] of runSessions(workouts, activities)) {
+    const type = shownType(activity, session)
     if (type !== activity.type) types[activity.id] = type
   }
   return types
+}
+
+/** Each run's session name where it differs from the run's own, so a row reads as its detail page and share card. */
+export function sessionNames(workouts: readonly RunSession[], activities: readonly SessionRun[]): Record<string, string> {
+  const names: Record<string, string> = {}
+  for (const [activity, session] of runSessions(workouts, activities)) {
+    if (!session) continue
+    const name = runLabel(activity, session)
+    if (name !== sessionLabel(activityTitle(activity))) names[activity.id] = name
+  }
+  return names
 }
 
 /** As Plan and Today write it: "Easy 63 min + 6 × 20s strides", not the watch's "Strides 6 x 20s". */
@@ -160,26 +175,30 @@ function sessionName(session: WorkoutPrescription): string {
 
 /** The session's name, where the coach set one, so the page's header agrees with its share card. */
 export function runName(activity: Pick<Activity, 'description' | 'date'>, session: WorkoutPrescription | null): string {
-  return session ? sessionName(session) : activityTitle(activity)
+  return session ? withoutRaceWord(sessionName(session)) : activityTitle(activity)
 }
 
-/**
- * A threshold session the watch filed as tempo is read as the threshold it was set as; a run without a written
- * verdict keeps the zones headline.
- */
+/** The set alone, as a row, the header and the share card show it: the type is the dot beside it. */
+export function runLabel(activity: Pick<Activity, 'description' | 'date'>, session: WorkoutPrescription | null): string {
+  return sessionLabel(runName(activity, session))
+}
+
+/** A threshold session the watch filed as tempo is read as the threshold it was set as; the card shows measured data only. */
 export function shareActivity(
   activity: Activity,
   session: WorkoutPrescription | null = null,
-  aiVerdict: { headline: string } | null = null,
   planned: PlannedWorkout | null = null,
+  record: RunRecord | null = null,
 ): ShareActivity {
-  const type = session ? COACHING_TO_ACTIVITY_TYPE[session.type] : activity.type
-  const headline = aiVerdict?.headline.trim()
+  const type = session ? sessionRunType(session.type, activity) : activity.type
+  // The reps follow the session as set: a check's warm-up strides are no interval set.
+  const set = session ? COACHING_TO_ACTIVITY_TYPE[session.type] : type
   return {
     ...pickDefined(activity, SHARE_FIELDS),
     type,
     sessionTitle: session ? sessionName(session) : null,
-    reps: shareReps({ type, splits: activity.splits }, session, planned),
-    verdict: headline ? { tone: runVerdictTone(activity), headline } : null,
+    reps: shareReps({ type: set, splits: activity.splits }, session, planned),
+    strides: shareStrides({ type: set, splits: activity.splits }),
+    record,
   }
 }

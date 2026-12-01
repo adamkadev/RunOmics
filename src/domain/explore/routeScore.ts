@@ -1,7 +1,6 @@
-import { nearAvoidCircle, type AvoidCircle } from './avoidSpots'
 import { climbBudget, climbPerKm, NO_SESSION, type SessionDay } from './climbBudget'
 import type { AreaIndex } from './coverage'
-import { MAX_STEP_M, cellIndices, cellCentre, cellOf, cellOfXY, projectX, projectY, sampleLine } from './grid'
+import { MAX_STEP_M, cellOf, cellOfXY, sampleLine } from './grid'
 import type { RouteCandidate, RoutePreferences, ScoredRoute } from './types'
 
 /** The terms are in docs/interface.md; the toggles only move weights, so Regenerate walks one ranking. */
@@ -54,6 +53,10 @@ export interface RouteMeasure {
   /** Measured on the area grid, which is what the shares are fractions of. */
   lengthM: number
   newShare: number
+  /** New metres inside the quartier asked for, as a share of the loop; null with none asked. */
+  unitNewShare: number | null
+  /** The quartier's streets this loop would run for the first time, as a share of all of them; null with none asked. */
+  unitGain: number | null
   busyShare: number
   /** Share of the length on paths, tracks, cycleways and footways that are not trail. */
   trafficFreeShare: number
@@ -79,7 +82,8 @@ function stepValues(steps: number, ranges: readonly (readonly [number, number, n
  * Unlike a run there is no gap rule: the provider draws a long straight avenue
  * as one step, and it is still a street.
  */
-export function measureRoute(index: AreaIndex, visited: ReadonlySet<number>, candidate: RouteCandidate): RouteMeasure {
+export function measureRoute(index: AreaIndex, visited: ReadonlySet<number>, candidate: RouteCandidate, unitId: string | null = null): RouteMeasure {
+  const unitIdx = unitId === null ? -1 : index.units.findIndex((u) => u.id === unitId)
   const { proj } = index
   const cellM = proj.cellM
   const coords = candidate.coordinates
@@ -91,6 +95,8 @@ export function measureRoute(index: AreaIndex, visited: ReadonlySet<number>, can
   const pair = new Float64Array(4)
   let lengthM = 0
   let newM = 0
+  let unitNewM = 0
+  const unitCells = new Set<number>()
   let busyM = 0
   let freeM = 0
   let trailM = 0
@@ -114,7 +120,14 @@ export function measureRoute(index: AreaIndex, visited: ReadonlySet<number>, can
     sampleLine(pair, proj, MAX_STEP_M, Infinity, (x, y, piece) => {
       if (piece > 0) {
         stepM += piece
-        if (!visited.has(cellOfXY(cellM, (px + x) / 2, (py + y) / 2))) stepNewM += piece
+        const cell = cellOfXY(cellM, (px + x) / 2, (py + y) / 2)
+        if (!visited.has(cell)) {
+          stepNewM += piece
+          if (unitIdx >= 0 && index.runnableUnit.get(cell) === unitIdx) {
+            unitNewM += piece
+            unitCells.add(cell)
+          }
+        }
       }
       px = x
       py = y
@@ -138,6 +151,8 @@ export function measureRoute(index: AreaIndex, visited: ReadonlySet<number>, can
   return {
     lengthM,
     newShare: share(newM),
+    unitNewShare: unitIdx >= 0 ? share(unitNewM) : null,
+    unitGain: unitIdx >= 0 ? unitCells.size / Math.max(1, index.units[unitIdx]!.runnable.size) : null,
     busyShare: share(busyM),
     trafficFreeShare: share(freeM),
     trailShare: share(trailM),
@@ -156,7 +171,7 @@ export interface RouteContext {
 export const NO_ROUTE_CONTEXT: RouteContext = { day: NO_SESSION, dark: false }
 
 export function routeScore(
-  measure: Pick<RouteMeasure, 'newShare' | 'busyShare' | 'trafficFreeShare' | 'trailShare' | 'steepUpShare' | 'steepDownShare'>,
+  measure: Pick<RouteMeasure, 'newShare' | 'busyShare' | 'trafficFreeShare' | 'trailShare' | 'steepUpShare' | 'steepDownShare'> & { unitNewShare?: number | null },
   distanceM: number,
   targetM: number,
   prefs: RoutePreferences,
@@ -174,7 +189,8 @@ export function routeScore(
   const steep = measure.steepUpShare + (budget.steepDescents ? measure.steepDownShare : 0)
   const base =
     ROUTE_W_DISTANCE * off +
-    wNew * (1 - measure.newShare) +
+    // A quartier chosen: its own new streets are the point, new ground elsewhere a detour.
+    wNew * (1 - (measure.unitNewShare ?? measure.newShare)) +
     wBusy * measure.busyShare +
     wTrail * measure.trailShare +
     ROUTE_W_STEEP * steep +
@@ -195,10 +211,11 @@ export function scoreRoutes(
   targetM: number,
   prefs: RoutePreferences,
   context: RouteContext = NO_ROUTE_CONTEXT,
+  unitId: string | null = null,
 ): ScoredRoute[] {
   return candidates
     .map((candidate): ScoredRoute => {
-      const measure = measureRoute(index, visited, candidate)
+      const measure = measureRoute(index, visited, candidate, unitId)
       // The provider's own distance is what the card shows, so it is what
       // has to match the target; ours is only the fallback.
       const distanceM =
@@ -207,6 +224,7 @@ export function scoreRoutes(
         candidate,
         score: routeScore(measure, distanceM, targetM, prefs, candidate.ascentM, context),
         newShare: measure.newShare,
+        unitGain: measure.unitGain,
         busyShare: measure.busyShare,
         trailShare: measure.trailShare,
         steepClimbM: measure.steepClimbM,
@@ -214,39 +232,4 @@ export function scoreRoutes(
       }
     })
     .sort((a, b) => a.score - b.score || a.candidate.seed - b.candidate.seed)
-}
-
-/**
- * The centre of the runnable cell nearest the unit's label, clear of the spots: a public grid point
- * on a way the provider can route from. Privacy: home is deliberately not a
- * parameter, since starts that lean towards home pin it down across requests;
- * the label says only which quartier the athlete wants to run in.
- */
-export function routeStart(index: AreaIndex, unitId: string, avoid: readonly AvoidCircle[] = []): [number, number] | null {
-  const unit = index.units.find((u) => u.id === unitId)
-  if (!unit || unit.runnable.size === 0) return null
-
-  const { proj } = index
-  const [lon, lat] = unit.label
-  const rx = projectX(proj, lon)
-  const ry = projectY(proj, lat)
-  let nearest = -1
-  let nearestD = Infinity
-  let clear = -1
-  let clearD = Infinity
-  // The cells arrive sorted, so a tie keeps the lowest key.
-  for (const cell of unit.runnable) {
-    const [i, j] = cellIndices(cell)
-    const d = Math.hypot((i + 0.5) * proj.cellM - rx, (j + 0.5) * proj.cellM - ry)
-    if (d < nearestD) {
-      nearestD = d
-      nearest = cell
-    }
-    if (d < clearD && !nearAvoidCircle(cellCentre(proj, cell), avoid)) {
-      clearD = d
-      clear = cell
-    }
-  }
-  // A quartier all under spots still gets its start: the loops that run through them are dropped afterwards.
-  return cellCentre(proj, clear >= 0 ? clear : nearest)
 }

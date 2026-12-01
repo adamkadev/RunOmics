@@ -1,4 +1,3 @@
-import type { AvoidCircle } from '@/domain/explore/avoidSpots'
 import type { RoutePlan } from '@/domain/explore/routePlan'
 import type { RouteContext } from '@/domain/explore/routeScore'
 import type {
@@ -49,12 +48,8 @@ export interface ScoreRoutesRequest {
   targetM: number
   prefs: RoutePreferences
   context?: RouteContext
-}
-
-/** No home: the start is worked out from the area file alone. */
-export interface RouteStartRequest {
-  unitId: string
-  avoid?: AvoidCircle[]
+  /** The quartier the loop is for: its own new streets rank the loops. */
+  unitId?: string
 }
 
 /** Home comes in as for coverage: the plan picks no via near it. */
@@ -65,7 +60,6 @@ export interface RoutePlanRequest {
   homeFromTracks?: boolean
   distanceM: number
   seeds: number[]
-  avoid?: AvoidCircle[]
 }
 
 export type ExploreRequestBody =
@@ -73,7 +67,6 @@ export type ExploreRequestBody =
   | ({ type: 'addTracks'; areaKey: string } & TrackBuffers)
   | ({ type: 'coverage'; areaKey: string } & CoverageOptions)
   | ({ type: 'scoreRoutes'; areaKey: string } & ScoreRoutesRequest)
-  | ({ type: 'routeStart'; areaKey: string } & RouteStartRequest)
   | ({ type: 'routePlan'; areaKey: string } & RoutePlanRequest)
 
 export type ExploreRequestType = ExploreRequestBody['type']
@@ -94,8 +87,6 @@ export interface ExploreResults {
   coverage: AreaCoverage
   /** Best first. */
   scoreRoutes: ScoredRoute[]
-  /** A public point inside the unit, never home. */
-  routeStart: LonLat | null
   routePlan: RoutePlan | null
 }
 

@@ -2,8 +2,8 @@ import { describe, it, expect, beforeEach } from 'vitest'
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { activeDaysInYear, dayLevel } from '@/components/consistency/consistencyRamp'
-import { consistencyView, parseRange, sheetMonths, shiftMonth, weekSheet, type ConsistencyInput, type ConsistencyRange, type ConsistencyView } from '@/components/consistency/consistencyView'
-import { Consistency, dotGeometry } from '@/components/consistency/Consistency'
+import { consistencyView, parseRange, rangesFor, sheetMonths, shiftMonth, weekSheet, type ConsistencyInput, type ConsistencyRange, type ConsistencyView } from '@/components/consistency/consistencyView'
+import { Consistency, dotGeometry, runDotFill, thisWeekLine } from '@/components/consistency/Consistency'
 import { t } from '@/i18n'
 
 const run = (date: string, km = 8, seconds = 2400) => ({ date, distanceKm: km, durationSeconds: seconds })
@@ -77,13 +77,53 @@ describe('consistencyView', () => {
     ])
   })
 
-  it('finds the anchor day and a weekday hardly run', () => {
+  it('finds the anchor day, and names no rest day while several days tie at the least', () => {
     const view = consistencyView('6m', INPUT)
-    // Every week runs Tuesday on; Monday never.
     expect(view.weekdays[1]).toBe(13)
     expect(view.weekdays[0]).toBe(0)
     expect(view.anchor).toBe(1)
-    expect(view.restDay).toBe(0)
+    expect(view.restDay).toBeNull()
+  })
+
+  it('opens a reprise on its first run back, and names the days most run rather than an anchor on a few weeks', () => {
+    const view = consistencyView('since', { ...INPUT, since: '2026-09-29' })
+    expect(view.weeks[0]!.start).toBe('2026-09-28')
+    expect(view.weeksCounted).toBe(3)
+    expect(view.anchor).toBeNull()
+    expect(view.topDays).toEqual([1, 2, 3])
+  })
+
+  it('folds four weeks or more without a run into one pause that leaves the counts', () => {
+    const broken = RUNS.filter((r) => r.date < MONDAYS[2]! || r.date >= MONDAYS[8]!)
+    const view = consistencyView('6m', { ...INPUT, runs: broken, streakWeeks: 5 })
+    const pause = view.weeks.find((w) => w.pauseWeeks > 0)!
+    expect(pause).toMatchObject({ start: MONDAYS[2], pauseWeeks: 6, runs: 0 })
+    expect(view.weeks).toHaveLength(14 - 6 + 1)
+    expect(view.weeksCounted).toBe(7)
+    expect(view.weeksOnTarget).toBe(7)
+    expect(view.runsPerWeek).toBe(Math.round((broken.length / 7) * 10) / 10)
+    expect(view.resumed).toBe(MONDAYS[8])
+  })
+
+  it('keeps a gap under four weeks as weeks, and names no return', () => {
+    const gap = RUNS.filter((r) => r.date < MONDAYS[2]! || r.date >= MONDAYS[5]!)
+    const view = consistencyView('6m', { ...INPUT, runs: gap })
+    expect(view.weeks.some((w) => w.pauseWeeks > 0)).toBe(false)
+    expect(view.weeksCounted).toBe(13)
+    expect(view.resumed).toBeNull()
+  })
+
+  it('names no return while the break runs on to this week', () => {
+    const view = consistencyView('6m', { ...INPUT, runs: RUNS.filter((r) => r.date < MONDAYS[8]!) })
+    expect(view.weeks.at(-2)!.pauseWeeks).toBe(5)
+    expect(view.resumed).toBeNull()
+  })
+
+  it('offers the window since the return first and opens on it', () => {
+    expect(rangesFor(true)).toEqual({ ranges: ['since', '3m', '6m', '1y'], fallback: 'since' })
+    const since = consistencyView('since', { ...INPUT, since: MONDAYS[8] })
+    expect(since.weeks[0]!.start).toBe(MONDAYS[8])
+    expect(since.weeks.some((w) => w.pauseWeeks > 0)).toBe(false)
   })
 
   it('is empty without a run', () => {
@@ -135,34 +175,58 @@ describe('Consistency', () => {
   it('states the streak, this week against three and the window', () => {
     render(<Consistency views={views} today={TODAY} />)
     expect(screen.getByTestId('streak-weeks').textContent).toBe('9')
-    expect(screen.getByText(t.consistency.streakRule(3, 9))).toBeTruthy()
+    expect(screen.getByText(`${t.consistency.streakEyebrow} · ${t.consistency.legend.onTarget(3)}`).className).toContain('text-muted-foreground')
     const thisWeek = screen.getByTestId('consistency-this-week')
     expect(thisWeek.querySelectorAll('[data-filled]')).toHaveLength(0)
-    expect(thisWeek.textContent).toContain(`${t.consistency.thisWeekRuns(0, 3)} · ${t.consistency.planned(2)}`)
+    expect(thisWeek.querySelectorAll('.rounded-full')).toHaveLength(2)
+    expect(screen.getByTestId('this-week-line').textContent).toBe(t.consistency.keeps(3))
     expect(screen.getByTestId('consistency-stats').textContent).toContain('12/13')
   })
 
-  it('draws a dot a run, on target in the accent, under it grey, the sessions to come dashed', () => {
+  it('draws a dot a run, on target in the done ink, under it an outline, the sessions to come dashed', () => {
     render(<Consistency views={views} today={TODAY} />)
     expect(screen.getAllByTestId('week-column')).toHaveLength(14)
     expect(screen.getAllByTestId('run-dot')).toHaveLength(RUNS.length)
     expect(screen.getAllByTestId('planned-dot')).toHaveLength(2)
     const under = screen.getAllByTestId('week-column')[3]!
-    expect(under.querySelector('[data-testid="run-dot"]')!.getAttribute('fill')).toBe('var(--band)')
-    expect(screen.getAllByTestId('week-column')[0]!.querySelector('[data-testid="run-dot"]')!.getAttribute('fill')).toBe('var(--accent)')
-    expect(screen.getByTestId('target-line')).toBeTruthy()
+    expect(under.querySelector('[data-testid="run-dot"]')!.getAttribute('fill')).toBe('none')
+    expect(under.querySelector('[data-testid="run-dot"]')!.getAttribute('stroke')).toBe('var(--data-done)')
+    expect(screen.getAllByTestId('week-column')[0]!.querySelector('[data-testid="run-dot"]')!.getAttribute('fill')).toBe('var(--data-done)')
+    expect(runDotFill({ onTarget: true, current: true })).toBe('var(--accent)')
+    expect(screen.queryByTestId('target-line')).toBeNull()
     expect(screen.getByTestId('streak-underline')).toBeTruthy()
   })
 
   it('switches the window and keeps it in the URL', async () => {
     render(<Consistency views={views} today={TODAY} />)
-    await userEvent.click(screen.getByRole('tab', { name: t.consistency.rangesSpoken['3m'] }))
+    await userEvent.click(screen.getByTestId('period-button'))
+    await userEvent.click(screen.getByRole('radio', { name: t.consistency.rangesSpoken['3m'] }))
     expect(window.location.search).toBe('?range=3m')
-    await userEvent.click(screen.getByRole('tab', { name: t.consistency.rangesSpoken['6m'] }))
+    expect(screen.getByTestId('period-button').textContent).toBe(t.consistency.rangesMenu['3m'])
+    await userEvent.click(screen.getByTestId('period-button'))
+    await userEvent.click(screen.getByRole('radio', { name: t.consistency.rangesSpoken['6m'] }))
     expect(window.location.search).toBe('')
   })
 
-  it('names the anchor day and the rest day', () => {
+  it('draws a folded break as one labelled pause, not a tappable week', () => {
+    const broken = RUNS.filter((r) => r.date < MONDAYS[2]! || r.date >= MONDAYS[8]!)
+    const view = consistencyView('6m', { ...INPUT, runs: broken })
+    render(<Consistency views={{ ...views, '6m': view }} today={TODAY} />)
+    const pause = screen.getByTestId('week-pause')
+    expect(pause.textContent).toBe(t.allTime.pause)
+    expect(pause.getAttribute('aria-label')).toBe(t.consistency.pauseLabel(6))
+    expect(screen.getAllByTestId('week-column')).toHaveLength(8)
+    expect(screen.getByTestId('consistency-stats').textContent).toContain('7/7')
+  })
+
+  it('says the week as runs done, then the streak kept or the runs still to keep it', () => {
+    const base = { target: 3, streakWeeks: 4 }
+    expect(thisWeekLine({ ...base, thisWeek: { runs: 4, planned: 1 } })).toBe(`${t.consistency.thisWeekRuns(4)} · ${t.consistency.streakKept}`)
+    expect(thisWeekLine({ ...base, thisWeek: { runs: 1, planned: 2 } })).toBe(`${t.consistency.thisWeekRuns(1)} · ${t.consistency.keeps(2)}`)
+    expect(thisWeekLine({ ...base, streakWeeks: 0, thisWeek: { runs: 0, planned: 2 } })).toBe(t.consistency.planned(2))
+  })
+
+  it('leads the week with its anchor day', () => {
     render(<Consistency views={views} today={TODAY} />)
     const sentence = screen.getByTestId('weekday-sentence').textContent!
     expect(sentence).toContain(t.consistency.anchorWeeks(13, 13))
@@ -180,6 +244,21 @@ describe('Consistency', () => {
     expect(selected).toBeTruthy()
     expect(selected!.getAttribute('aria-label')).toBe('Oct 12 – 18')
     expect(screen.getByTestId('week-selected')).toBeTruthy()
+  })
+
+  it('heads the sheet with its close, title and summary, a missed week as runs over target and future weeks blank', async () => {
+    render(<Consistency views={views} today={TODAY} />)
+    await userEvent.click(screen.getAllByTestId('week-column')[3]!)
+    const sheet = screen.getByTestId('week-sheet')
+    expect(within(sheet).getAllByRole('button', { name: t.common.close })).toHaveLength(1)
+    expect(within(sheet).getByTestId('week-summary').textContent).toContain(t.consistency.sheet.under)
+    expect(sheet.querySelector('[data-status="under"]')!.textContent).toBe('1/3')
+    expect(screen.queryByText(t.common.close)).toBeNull()
+
+    await userEvent.click(screen.getByRole('button', { name: t.common.close }))
+    await userEvent.click(screen.getAllByTestId('week-column').at(-1)!)
+    const future = screen.getAllByTestId('calendar-row').filter((row) => row.getAttribute('aria-label')!.startsWith('Oct 26'))
+    expect(future[0]!.lastElementChild!.textContent).toBe('')
   })
 
   it('pages the sheet\'s month with a swipe or its arrows, never past this month or before the first run', async () => {
@@ -231,6 +310,14 @@ describe('Consistency', () => {
     const { dot, step } = dotGeometry(53)
     expect(dot).toBeLessThan(step)
     expect(dotGeometry(27).dot).toBe(9)
+    expect(dotGeometry(27).width).toBe(9)
+  })
+
+  it('widens a comeback’s few weeks to fill the chart', () => {
+    const { dot, width, step } = dotGeometry(3)
+    expect(dot).toBe(9)
+    expect(width).toBe(48)
+    expect(step * 2 + width).toBe(324)
   })
 
   it('says so when there is nothing to show', () => {

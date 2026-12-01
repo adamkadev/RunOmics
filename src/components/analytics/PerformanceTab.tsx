@@ -8,7 +8,7 @@ import type { HeatImpactData } from '@/application/usecases/GetHeatImpact'
 import { formatClock, formatDate, formatDecimal, formatDeltaFixed, formatDuration, MINUS, PLUS_MINUS } from '@/lib/formatters'
 import { deltaColor, deltaTone } from '@/lib/deltaTone'
 import { cardClass } from '@/components/ui/Card'
-import { Stat, StatGrid } from '@/components/ui/Stat'
+import type { StatTone } from '@/components/ui/Stat'
 import { t } from '@/i18n'
 import { AxisLabels, Card, CardHead, ChartScrub, Headline, Legend, LegendItem, STAT_TONE, Sentence, Spark } from './AnalyticsKit'
 import { linePath } from '@/lib/linePath'
@@ -45,29 +45,6 @@ export function changeAmount(seconds: number): string {
   return abs >= 60 ? formatDuration(abs) : t.analytics.cards.summary.secs(abs)
 }
 
-/**
- * "9 s slower", "28 s faster", or "1:10 slower" once it is past a minute. Inside `flatBelow` it is "no change", so a
- * tile never says "1 s faster" beside a muted, flat delta.
- */
-export function shiftWords(delta: number | null, flatBelow = 1): string | null {
-  const s = t.analytics.cards.summary
-  if (delta === null) return null
-  if (Math.abs(Math.round(delta)) < flatBelow) return s.same
-  return delta > 0 ? s.slower(changeAmount(delta)) : s.faster(changeAmount(delta))
-}
-
-/** Under this a threshold move is "flat": grey "+4 s · flat", not an amber slowdown. */
-const THRESHOLD_FLAT_SEC = 5
-
-/** Threshold's note: "no change", "+4 s · flat" under 5 s, else "9 s slower". */
-export function thresholdWords(delta: number | null): string | null {
-  if (delta === null) return null
-  const r = Math.round(delta)
-  if (r === 0) return t.analytics.cards.summary.same
-  if (Math.abs(r) < THRESHOLD_FLAT_SEC) return t.analytics.cards.summary.flat(signedChange(r)!)
-  return shiftWords(delta, PACE_FLAT_SEC)
-}
-
 /** "+33 s", "−1:10", or "0 s": a signed change that fits its column. */
 export function signedChange(delta: number | null): string | null {
   if (delta === null) return null
@@ -97,97 +74,110 @@ export function timeLabels(dates: string[]): string[] {
 /** VO₂max's home is Athlete & zones: its stat here is a summary that opens it. */
 const VO2_HOME = '/athlete'
 
+/** "−13 s" or "held": a change too small to name is held, so a tile never says "−1 s" beside a flat tone. */
+export function paceNotes(threshold: PaceShift | null, easy: PaceShift | null): { threshold: string | null; easy: string | null } {
+  const note = (shift: PaceShift | null, flatBelow: number) =>
+    !shift || shift.delta === null ? null : Math.abs(Math.round(shift.delta)) < flatBelow ? t.analytics.cards.summary.held : signedChange(shift.delta)
+  return { threshold: note(threshold, 1), easy: note(easy, PACE_FLAT_SEC) }
+}
+
+function SummaryTile({ label, value, unit, note, tone }: { label: ReactNode; value: string; unit?: string; note: string | null; tone: StatTone }) {
+  return (
+    <span className="flex min-w-0 flex-col">
+      <span className="truncate text-xs text-muted-foreground">{label}</span>
+      <b className="whitespace-nowrap text-[26px] font-bold leading-tight tracking-[-0.01em] tabular-nums text-foreground">
+        {value}
+        {unit && <small className="ml-1 text-xs font-normal text-muted-foreground">{unit}</small>}
+      </b>
+      {note && (
+        <span className="truncate whitespace-nowrap text-xs" style={{ color: NOTE_COLOR[tone] }} data-testid="summary-delta" data-tone={tone}>
+          {note}
+        </span>
+      )}
+    </span>
+  )
+}
+
+const NOTE_COLOR: Record<StatTone, string> = { pos: 'var(--pos)', warn: 'var(--warn)', neg: 'var(--neg)', muted: 'var(--muted-foreground)' }
+
 function SummaryStrip({ vo2, threshold, easy }: { vo2: ReturnType<typeof vo2View>; threshold: PaceShift | null; easy: PaceShift | null }) {
   const s = t.analytics.cards.summary
-  const cells = [
-    vo2 && {
-      label: s.vo2max,
-      value: formatDecimal(vo2.value, 1),
-      unit: undefined,
-      // A flat VO2max is "±0.0", the decimal every other VO2max number on the screen carries, in the reader's own
-      // decimal mark.
-      note:
-        vo2.delta === null
-          ? null
-          : s.in12w(
-              vo2.delta === 0
-                ? `${PLUS_MINUS}${formatDecimal(0, 1)}`
-                : vo2.delta > 0
-                  ? `+${formatDecimal(vo2.delta, 1)}`
-                  : `${MINUS}${formatDecimal(Math.abs(vo2.delta), 1)}`,
-            ),
-      tone: STAT_TONE[deltaTone('vo2max', vo2.delta)],
-      href: VO2_HOME,
-    },
-    threshold && {
-      label: s.threshold,
-      value: formatClock(threshold.now),
-      unit: t.units.perKm,
-      note: thresholdWords(threshold.delta),
-      tone: threshold.delta !== null && Math.abs(Math.round(threshold.delta)) < THRESHOLD_FLAT_SEC ? STAT_TONE.flat : STAT_TONE[deltaTone('pace', threshold.delta)],
-      href: null,
-    },
-    easy && { label: s.easyPace, value: formatClock(easy.now), unit: t.units.perKm, note: shiftWords(easy.delta, PACE_FLAT_SEC), tone: STAT_TONE[deltaTone('pace', easy.delta)], href: null },
-  ].filter((c) => !!c)
-  if (!cells.length) return null
+  const notes = paceNotes(threshold, easy)
+  const vo2Delta = vo2?.delta ?? null
+  const vo2Note =
+    vo2Delta === null
+      ? null
+      : s.vo2Change(vo2Delta === 0 ? `${PLUS_MINUS}${formatDecimal(0, 1)}` : vo2Delta > 0 ? `+${formatDecimal(vo2Delta, 1)}` : `${MINUS}${formatDecimal(Math.abs(vo2Delta), 1)}`)
+  if (!vo2 && !threshold && !easy) return null
   return (
-    <section className={cardClass()} data-testid="performance-summary">
-      <StatGrid columns={cells.length} className="gap-3 sm:gap-4">
-        {cells.map((c) => {
-          const stat = (
-            <Stat
-              key={c.label}
-              size="lg"
-              label={
-                c.href ? (
-                  <span className="inline-flex items-center gap-0.5">
-                    {c.label}
-                    <ChevronRight size={12} strokeWidth={2.4} aria-hidden />
-                  </span>
-                ) : (
-                  c.label
-                )
-              }
-              value={c.value}
-              unit={c.unit}
-              meaning={c.note && <span data-testid="summary-delta" data-tone={c.tone}>{c.note}</span>}
-              tone={c.tone}
-            />
-          )
-          // The whole stat opens its home, a 44 pt target and more.
-          return c.href ? (
-            <Link key={c.label} href={c.href} className="min-w-0 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" data-testid="vo2-link">
-              {stat}
-            </Link>
-          ) : (
-            stat
-          )
-        })}
-      </StatGrid>
+    <section className={cardClass({ className: 'grid grid-cols-3 gap-2' })} data-testid="performance-summary">
+      {vo2 && (
+        // The whole tile opens VO₂max's home, a 44 pt target and more.
+        <Link href={VO2_HOME} className="min-w-0 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" data-testid="vo2-link">
+          <SummaryTile label={
+              <span className="inline-flex items-center gap-0.5">
+                {s.vo2max}
+                <ChevronRight size={12} strokeWidth={2.4} aria-hidden />
+              </span>
+            } value={formatDecimal(vo2.value, 1)} note={vo2Note} tone={STAT_TONE[deltaTone('vo2max', vo2Delta)]} />
+        </Link>
+      )}
+      {threshold && <SummaryTile label={s.threshold} value={formatClock(threshold.now)} unit={t.units.perKm} note={notes.threshold} tone={STAT_TONE[deltaTone('pace', threshold.delta)]} />}
+      {easy && <SummaryTile label={s.easyPace} value={formatClock(easy.now)} unit={t.units.perKm} note={notes.easy} tone={STAT_TONE[deltaTone('pace', easy.delta)]} />}
     </section>
   )
 }
 
-function PredictionsCard({ days, window, period, race }: { days: PredictionDay[]; window: DayWindow; period: LoadPeriod; race: GoalRaceInput | null }) {
+/** A comeback's run/walk says nothing yet about a 10 km or longer. */
+const REPRISE_DISTANCES = new Set(['5k'])
+
+/** The second athlete runs 3 to 5 km: a half or a marathon time says nothing to her. */
+const SHORT_DISTANCES = new Set(['5k', '10k'])
+
+function PredictionsCard({
+  days,
+  window,
+  period,
+  race,
+  reprise = false,
+  shortRaces = false,
+}: {
+  days: PredictionDay[]
+  window: DayWindow
+  period: LoadPeriod
+  race: GoalRaceInput | null
+  reprise?: boolean
+  shortRaces?: boolean
+}) {
   const s = t.analytics.cards.predictions
   const names = t.records.distances
-  const rows = predictionRows(days, window)
+  const rows = predictionRows(days, window).filter((row) => (!reprise || REPRISE_DISTANCES.has(row.distance)) && (!shortRaces || SHORT_DISTANCES.has(row.distance)))
   if (!rows.length) return null
   const trend = predictionTrend(rows)
   const words = t.analytics.cards.period.words[period]!
   const who = s.count(trend?.count ?? rows.length)
-  // Each end in the rows' own format: "33 s-9:17".
-  const range = trend && 'lo' in trend ? s.range(changeAmount(trend.lo), changeAmount(trend.hi)) : ''
+  const moved =
+    trend && (trend.kind === 'improved' || trend.kind === 'slipped')
+      ? {
+          words:
+            trend.of === 1
+              ? (trend.kind === 'improved' ? s.oneImproved : s.oneSlipped)(names[trend.top]!)
+              : trend.count < trend.of
+                ? (trend.kind === 'improved' ? s.someImprovedBy : s.someSlippedBy)(trend.count, trend.of, names[trend.top]!)
+                : (trend.kind === 'improved' ? s.improvedBy : s.slippedBy)(who, names[trend.top]!),
+          amount: changeAmount(trend.by),
+        }
+      : null
   const lead =
-    trend === null
-      ? null
-      : trend.kind === 'slipped'
-        ? trend.count < trend.of ? s.someSlipped(trend.count, trend.of, range, words) : s.slipped(who, range, words)
-        : trend.kind === 'improved'
-          ? trend.count < trend.of ? s.someImproved(trend.count, trend.of, range, words) : s.improved(who, range, words)
-          : trend.kind === 'mixed'
-            ? s.mixed(trend.faster, trend.count, words)
-            : s.held(who, words)
+    trend === null ? null
+    : moved ? (
+      <>
+        {moved.words}
+        <b>{moved.amount}</b>.
+      </>
+    )
+    : trend.kind === 'mixed' ? s.mixed(trend.faster, trend.count, words)
+    : s.held(who, words)
   const goalRow = race ? rows.find((r) => r.distance === race.distance) : undefined
   const gap = goalRow && race?.targetSeconds ? goalRow.seconds - race.targetSeconds : null
   // Warn off the target and pos inside it, as Goals' season rows colour the same gap.
@@ -196,10 +186,10 @@ function PredictionsCard({ days, window, period, race }: { days: PredictionDay[]
       ? (gap > 0 ? s.offTarget : s.onTarget)(names[race.distance]!, formatDuration(Math.round(Math.abs(gap))), formatDuration(race.targetSeconds))
       : null
   return (
-    <Card className="gap-2" testId="predictions-card">
+    <Card testId="predictions-card">
       <CardHead title={s.title} caption={s.caption(words)} about={s.about} />
       {(lead || goal) && (
-        <Sentence className="mb-1.5" testId="predictions-sentence">
+        <p className="text-[15px] leading-[1.4] text-foreground text-pretty [&_b]:font-bold" data-testid="predictions-sentence">
           {lead}
           {lead && goal && ' '}
           {goal && (
@@ -211,40 +201,40 @@ function PredictionsCard({ days, window, period, race }: { days: PredictionDay[]
               {goal[2]}
             </>
           )}
-        </Sentence>
+        </p>
       )}
-      {/* One grid for every row, each row a subgrid, so the time column sizes to the widest time and the times align. */}
-      <div className="grid grid-cols-[76px_minmax(0,1fr)_auto] gap-x-3 sm:grid-cols-[120px_1fr_minmax(0,360px)_auto] sm:gap-x-3.5" data-testid="predictions-grid">
+      <div data-testid="predictions-grid">
         {rows.map((row) => (
           <div
             key={row.distance}
-            className="col-span-3 grid grid-cols-subgrid items-center border-t border-border py-2.5 sm:col-span-4"
+            className="grid min-h-10 grid-cols-[72px_minmax(0,1fr)_64px_52px] items-center gap-2 border-t border-border text-sm"
             data-testid={`prediction-${row.distance}`}
           >
-            <span className="text-sm font-medium text-foreground">{names[row.distance]}</span>
-            <span aria-hidden className="hidden sm:block" />
-            <Spark values={thin(row.series)} lowerUp />
-            <span className="flex items-baseline justify-end gap-3" data-testid="prediction-time">
-              <span className="min-w-[72px] text-right text-[15px] font-semibold leading-none text-foreground sm:min-w-0">{formatDuration(Math.round(row.seconds))}</span>
-              {/* Signed, on one line: the header already says "change in 12 weeks". A fixed width, so the times line up. */}
-              <span
-                className="w-[52px] whitespace-nowrap text-right text-xs leading-tight sm:w-[60px]"
-                style={{ color: deltaColor('race', row.delta, { value: row.seconds }) }}
-                data-testid="prediction-delta"
-              >
-                {signedChange(row.delta) ?? ''}
-              </span>
+            <span className="text-foreground">{names[row.distance]}</span>
+            <Spark values={thin(row.series)} lowerUp height={20} color="var(--data-done)" width={2} />
+            <b className="whitespace-nowrap text-right font-bold tabular-nums text-foreground" data-testid="prediction-time">
+              {formatDuration(Math.round(row.seconds))}
+            </b>
+            <span
+              className="whitespace-nowrap text-right tabular-nums"
+              style={{ color: deltaColor('race', row.delta, { value: row.seconds }) }}
+              data-testid="prediction-delta"
+            >
+              {signedChange(row.delta) ?? ''}
             </span>
           </div>
         ))}
       </div>
+      {/* Flat lines need no key: the note is there so a rising line reads as faster. */}
+      {rows.some((r) => r.delta !== null && Math.round(r.delta) !== 0) && <p className="text-xs text-muted-foreground" data-testid="predictions-footnote">{s.footnote}</p>}
       {race && (
         // A date, not a warning: muted, as every caption.
-        <span className="pt-1.5 text-xs text-muted-foreground" data-testid="predictions-race">
+        <span className="text-xs text-muted-foreground" data-testid="predictions-race">
           {s.race(names[race.distance]!)}
           {bare(race.date)} · {s.inDays(race.daysUntil)}
         </span>
       )}
+      {reprise && <p className="text-xs text-muted-foreground" data-testid="predictions-later">{s.unlockLater}</p>}
     </Card>
   )
 }
@@ -344,7 +334,7 @@ function PaceTrendCard({ weeks, easy, workout, onShift }: { weeks: WeeklyTrendPo
   const yOf = (pace: number) => (H * (pace - lo)) / (hi - lo)
   // Faster is up: the axis runs from the slowest pace at the bottom.
   const path = (line: (number | null)[]) => linePath(line.map((v) => (v === null ? null : -v)), -hi, -lo, W, H)
-  const shift = easy.delta === null || Math.abs(easy.delta) < 1 ? null : easy.delta
+  const shift = easy.delta === null || Math.abs(Math.round(easy.delta)) < PACE_FLAT_SEC ? null : Math.round(easy.delta)
   const easyParts = shift === null ? s.easyHeld : shift < 0 ? s.easyFaster(`${Math.abs(shift)} s`) : s.easySlower(`${shift} s`)
   const wShift = workout?.delta ?? null
   const wHeld = wShift !== null && Math.abs(wShift) < 5
@@ -417,7 +407,6 @@ function EfficiencyCard({ allWeeks, weeks, end, onShift }: { allWeeks: WeeklyTre
   const max = mid + half
   const W = 1000
   const H = 72
-  const d = (v: number | null) => (v === null ? '–' : formatDeltaFixed(v, 2))
   const sentence =
     view.trend === 'dipping'
       ? `${s.dipping}${view.heatCost !== null && view.heatCost >= 0.01 ? s.dippingHeat(formatDecimal(view.heatCost, 2)) : s.dippingNoHeat}`
@@ -433,15 +422,20 @@ function EfficiencyCard({ allWeeks, weeks, end, onShift }: { allWeeks: WeeklyTre
         note={
           view.delta4w !== null || view.delta12w !== null ? (
             <span data-testid="efficiency-deltas">
-              <span style={{ color: deltaColor('efficiency', view.delta4w) }}>
-                {d(view.delta4w)}
-                {s.in4w}
-              </span>
-              {' · '}
-              <span style={{ color: deltaColor('efficiency', view.delta12w) }}>
-                {d(view.delta12w)}
-                {s.in12w}
-              </span>
+              {[
+                [view.delta4w, s.in4w],
+                [view.delta12w, s.in12w],
+              ]
+                .filter((part): part is [number, string] => part[0] !== null)
+                .map(([delta, span], i) => (
+                  <span key={span}>
+                    {i > 0 && ' · '}
+                    <span style={{ color: deltaColor('efficiency', delta) }}>
+                      {formatDeltaFixed(delta, 2)}
+                      {span}
+                    </span>
+                  </span>
+                ))}
             </span>
           ) : undefined
         }
@@ -460,7 +454,10 @@ function EfficiencyCard({ allWeeks, weeks, end, onShift }: { allWeeks: WeeklyTre
       </ChartScrub>
       <Legend className="gap-x-4">
         <LegendItem swatch="line" color="var(--foreground)">{s.adjusted}</LegendItem>
-        <LegendItem swatch="dash" color="var(--muted-foreground)">{s.measured}</LegendItem>
+        {/* Where no heat was taken out the two lines are one, and a key for the hidden one would point at nothing. */}
+        {view.measured.some((m, i) => m != null && view.adjusted[i] != null && Math.abs(m - view.adjusted[i]!) >= 0.005) && (
+          <LegendItem swatch="dash" color="var(--muted-foreground)">{s.measured}</LegendItem>
+        )}
       </Legend>
       {rpe && (
         <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2.5 border-t border-border pt-3" data-testid="rpe-row">
@@ -490,16 +487,15 @@ export function heatColor(row: { best: boolean; cost: number | null }): string {
   return row.cost !== null && row.cost > HEAT_WARN_SEC ? 'var(--warn)' : 'var(--muted-foreground)'
 }
 
-/**
- * Each band's bar is the seconds a km it loses against your best temperature band at the same heart rate. A band
- * without runs has a dashed, empty track: drawn like the best band's, it would read as the best.
- */
+/** Each band's bar is the seconds a km it loses against your best temperature band at the same heart rate. */
 function HeatCostCard({ data }: { data: HeatImpactData | null }) {
   const s = t.analytics.cards.heatCost
   const view = heatView(data)
   if (!view) return null
   const labels = t.analytics.charts.heatImpact.bands
   const range = view.warm ? (view.warm.lo === view.warm.hi ? `${view.warm.hi}` : `${view.warm.lo}–${view.warm.hi}`) : null
+  // A band without a run is a sentence, not an empty row: three of five read as a broken card.
+  const empty = view.rows.filter((row) => row.pace === null).map((row) => labels[row.id] ?? row.id)
   return (
     <Card className="gap-2.5" testId="heat-card">
       <CardHead title={s.title} caption={s.caption(view.refHeartRate)} about={s.about} />
@@ -528,15 +524,12 @@ function HeatCostCard({ data }: { data: HeatImpactData | null }) {
         })()}
       </div>
       <div className="flex flex-col gap-2.5">
-        {view.rows.map((row) => {
+        {view.rows.flatMap((row) => (row.pace === null ? [] : [{ ...row, pace: row.pace }])).map((row) => {
           const color = heatColor(row)
           return (
             <div key={row.id} className="grid grid-cols-[60px_minmax(0,1fr)_96px] items-center gap-3 text-[13px] sm:grid-cols-[72px_minmax(0,1fr)_110px] sm:gap-3.5" data-testid={`heat-${row.id}`}>
               <span className="whitespace-nowrap text-[var(--text-2)]">{labels[row.id]}</span>
-              <div
-                className={row.pace === null ? 'box-border h-2 rounded-full border border-dashed border-muted-foreground' : 'relative h-2 rounded-full bg-[var(--line-2)]'}
-                data-testid={row.pace === null ? 'heat-empty' : undefined}
-              >
+              <div className="relative h-2 rounded-full bg-[var(--line-2)]">
                 {row.best ? (
                   <span aria-hidden className="absolute left-0 top-1/2 size-2.5 -translate-y-1/2 rounded-full" style={{ background: color }} data-testid="heat-zero" />
                 ) : (
@@ -544,23 +537,16 @@ function HeatCostCard({ data }: { data: HeatImpactData | null }) {
                 )}
               </div>
               <span className="text-right">
-                {row.pace === null ? (
-                  <>
-                    <b className="font-semibold text-foreground">—</b> <span className="text-muted-foreground">{s.noRuns}</span>
-                  </>
-                ) : (
-                  <>
-                    <b className="font-semibold text-foreground">{formatClock(row.pace)}</b>{' '}
-                    <span style={{ color }} data-testid="heat-loss">
-                      {row.best ? s.best : s.plus(row.cost!)}
-                    </span>
-                  </>
-                )}
+                <b className="font-semibold text-foreground">{formatClock(row.pace)}</b>{' '}
+                <span style={{ color }} data-testid="heat-loss">
+                  {row.best ? s.best : s.plus(row.cost!)}
+                </span>
               </span>
             </div>
           )
         })}
       </div>
+      {empty.length > 0 && <p className="text-xs text-muted-foreground" data-testid="heat-untested">{s.noRunsIn(empty)}</p>}
       <p className="pt-1 text-xs text-muted-foreground" data-testid="heat-key">{s.barKey}</p>
     </Card>
   )
@@ -578,16 +564,18 @@ export interface PerformanceTabProps {
   race: GoalRaceInput | null
   heat: HeatImpactData | null
   paceBests: RunBests[]
+  reprise?: boolean
+  shortRaces?: boolean
 }
 
-export function PerformanceTab({ window, period, onShift, today, weeks, vo2max, threshold, predictions, race, heat, paceBests }: PerformanceTabProps) {
+export function PerformanceTab({ window, period, onShift, today, weeks, vo2max, threshold, predictions, race, heat, paceBests, reprise = false, shortRaces = false }: PerformanceTabProps) {
   const inWindow = weeksIn(weeks, window)
   const easy = paceShift(inWindow, (w) => w.easyPace)
   const workout = paceShift(inWindow, (w) => w.hardPace)
   return (
     <div className="flex flex-col gap-3.5">
       <SummaryStrip vo2={vo2View(window.live ? vo2max.value : null, vo2max.samples, window.live ? today : window.end)} threshold={thresholdShift(threshold, window)} easy={easy} />
-      <PredictionsCard days={predictions} window={window} period={period} race={window.live ? race : null} />
+      <PredictionsCard days={predictions} window={window} period={period} race={window.live ? race : null} reprise={reprise} shortRaces={shortRaces} />
       <PaceCurveCard runs={paceBests} window={window} period={period} threshold={threshold} onShift={onShift} />
       <PaceTrendCard weeks={inWindow} easy={easy} workout={workout} onShift={onShift} />
       <EfficiencyCard allWeeks={weeks} weeks={inWindow} end={window.end} onShift={onShift} />

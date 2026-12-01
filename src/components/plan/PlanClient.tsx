@@ -17,7 +17,9 @@ import { addDays, isoDate, startOfWeek } from '@/lib/calendarDate'
 import { useSwipeNavigation } from '@/lib/useSwipeNavigation'
 import { useToday } from '@/lib/useToday'
 import { useUrlParam } from '@/lib/useUrlParam'
-import { SegmentedTabs, useSegmentedTabs } from '@/components/ui/SegmentedTabs'
+import { CalendarDays, Calendar } from 'lucide-react'
+import { GLASS_CIRCLE, GlassLayers, glassClass } from '@/components/ui/GlassSurface'
+import { PageHeader } from '@/components/layout/PageHeader'
 import { t } from '@/i18n'
 
 interface Props {
@@ -30,13 +32,14 @@ interface Props {
   hrZoneBoundsBpm: readonly number[] | null
   coaching: PlanCoachingView | null
   returnProgress?: ReturnProgress | null
+  /** "YYYY-MM" to the Goals page's km for that month; empty without a distance goal. */
+  monthKmGoals?: Readonly<Record<string, number>>
   /** The date the page was prerendered on; see useToday. */
   today: string
   exploreAvailable?: boolean
 }
 
 type ViewMode = 'week' | 'month'
-const VIEW_MODES = ['week', 'month'] as const
 
 /** A real calendar day ("2026-02-31" is not), else null. */
 export function planDateParam(value: string | null): string | null {
@@ -47,7 +50,7 @@ export function planDateParam(value: string | null): string | null {
 const monthKeyOf = (date: string) => date.slice(0, 7)
 
 /** No `?date=` is today, following it over midnight; no `?view=` is the week. */
-export function PlanClient({ activities, crossTraining = [], plannedWorkouts, planPhaseRanges, nextRace, trainingZones, hrZoneBoundsBpm, coaching, returnProgress = null, today: serverToday, exploreAvailable = false }: Props) {
+export function PlanClient({ activities, crossTraining = [], plannedWorkouts, planPhaseRanges, nextRace, trainingZones, hrZoneBoundsBpm, coaching, returnProgress = null, monthKmGoals = {}, today: serverToday, exploreAvailable = false }: Props) {
   const today = useToday(serverToday)
   const [viewParam, setViewParam] = useUrlParam('view')
   const [dateParam, setDateParam] = useUrlParam('date')
@@ -65,7 +68,6 @@ export function PlanClient({ activities, crossTraining = [], plannedWorkouts, pl
     setPagedMonth(null)
     setViewParam(next === 'week' ? null : next)
   }
-  const modeTabs = useSegmentedTabs({ ids: VIEW_MODES, value: mode, onChange: setMode })
 
   function selectDate(date: string) {
     setDateParam(date === today ? null : date)
@@ -95,7 +97,7 @@ export function PlanClient({ activities, crossTraining = [], plannedWorkouts, pl
 
   const byDateCoach = useMemo(() => {
     const map = new Map<string, PlanPrescriptionView[]>()
-    for (const view of coaching?.workouts ?? []) map.set(view.prescription.date, [...(map.get(view.prescription.date) ?? []), view])
+    for (const view of [...(coaching?.pastWorkouts ?? []), ...(coaching?.workouts ?? [])]) map.set(view.prescription.date, [...(map.get(view.prescription.date) ?? []), view])
     return map
   }, [coaching])
 
@@ -104,12 +106,12 @@ export function PlanClient({ activities, crossTraining = [], plannedWorkouts, pl
     () => lastPlannedDate(coaching, [...plannedWorkouts.map((p) => p.date), ...(coaching?.workouts ?? []).map((v) => v.prescription.date)]),
     [coaching, plannedWorkouts]
   )
-  const canGoForward = lastPlanned
-    ? (mode === 'week' ? isoDate(addDays(weekStart, 6)) < lastPlanned : monthKey < lastPlanned.slice(0, 7))
-    : false
-
   const thisWeek = isoDate(startOfWeek(new Date(`${today}T00:00:00`)))
   const atPresent = mode === 'week' ? isoDate(weekStart) === thisWeek : monthKey === monthKeyOf(today)
+  const beforePresent = mode === 'week' ? isoDate(weekStart) < thisWeek : monthKey < monthKeyOf(today)
+  // Forward stops at the plan's last week or month from wherever the athlete is: past it, every day read as rest.
+  const canGoForward =
+    beforePresent || (lastPlanned ? (mode === 'week' ? isoDate(addDays(weekStart, 6)) < lastPlanned : monthKey < lastPlanned.slice(0, 7)) : false)
 
   function shift(delta: number) {
     setDirection(delta > 0 ? 'forward' : 'backward')
@@ -136,26 +138,31 @@ export function PlanClient({ activities, crossTraining = [], plannedWorkouts, pl
     setViewParam(null)
   }
 
-  const swipeHandlers = useSwipeNavigation(() => shift(-1), () => shift(1), { canNext: !atPresent || canGoForward })
+  const swipeHandlers = useSwipeNavigation(() => shift(-1), () => shift(1), { canNext: canGoForward })
 
   return (
-    <div className="flex flex-col gap-5">
-      <header className="flex items-center justify-between gap-4">
-        <h1 className="min-w-0 text-display text-foreground">{t.pages.plan.title}</h1>
-        <SegmentedTabs
-          tabs={modeTabs}
-          items={[
-            { id: 'week', label: t.plan.switcher.week },
-            { id: 'month', label: t.plan.switcher.month },
-          ]}
-          label={t.pages.plan.title}
-          barMirror
-        />
-      </header>
+    <div className="flex flex-col gap-3 pb-14 lg:pb-0">
+      <PageHeader
+        title={t.pages.plan.title}
+        action={
+          <button
+            type="button"
+            onClick={() => setMode(mode === 'week' ? 'month' : 'week')}
+            aria-label={mode === 'week' ? t.plan.agenda.monthView : t.plan.agenda.weekView}
+            aria-pressed={mode === 'month'}
+            // Names the icon it shows, so the compact bar draws the same one once the header scrolls away.
+            data-bar-action={mode === 'week' ? 'calendar-month' : 'calendar-week'}
+            data-testid="plan-calendar"
+            className={glassClass('bar', GLASS_CIRCLE)}
+          >
+            <GlassLayers />
+            {mode === 'week' ? <CalendarDays size={20} strokeWidth={1.8} aria-hidden="true" /> : <Calendar size={20} strokeWidth={1.8} aria-hidden="true" />}
+          </button>
+        }
+      />
 
       <div
         key={mode === 'week' ? `week:${isoDate(weekStart)}` : `month:${monthKey}`}
-        {...modeTabs.panelProps}
         className="overflow-hidden"
         style={{ animation: `var(--animate-cal-${direction})` }}
         {...swipeHandlers}
@@ -163,8 +170,6 @@ export function PlanClient({ activities, crossTraining = [], plannedWorkouts, pl
         {mode === 'week' ? (
           <WeekView
             weekStart={weekStart}
-            selectedDate={selectedDate}
-            onSelectDate={selectDate}
             byDate={byDate}
             byDateOther={byDateOther}
             byDatePlanned={byDatePlanned}
@@ -191,6 +196,7 @@ export function PlanClient({ activities, crossTraining = [], plannedWorkouts, pl
             byDateCoach={byDateCoach}
             coaching={coaching}
             planPhaseRanges={planPhaseRanges}
+            goalKm={monthKmGoals[monthKey] ?? null}
             today={today}
             atPresent={atPresent}
             onToday={goToday}

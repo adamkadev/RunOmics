@@ -1,5 +1,4 @@
 import type { RoundTripResult, RoutingErrorKind, RoutingGateway } from '@/application/ports/RoutingGateway'
-import { AVOID_LIMITS, isAvoidCircle, type AvoidCircle } from '@/domain/explore/avoidSpots'
 import type { RouteCandidate } from '@/domain/explore/types'
 import { OpenRouteServiceGateway } from '@/infrastructure/routing/OpenRouteServiceGateway'
 import { distanceKm } from '@/lib/math'
@@ -14,7 +13,8 @@ export interface LoopRequest {
   seeds: number[]
   /** `vias[k]` is the way through the quartier for `seeds[k]`. */
   vias?: [number, number][][]
-  avoid?: AvoidCircle[]
+  /** How many of `vias[k]` the first ask goes through; the rest lengthen a loop that came back short. All without. */
+  firsts?: number[]
 }
 
 export type LoopRoutesResult =
@@ -26,7 +26,8 @@ export const LOOP_LIMITS = {
   // A marathon. ORS itself stops at 100 km, and the retry below can ask for twice this.
   maxDistanceM: 42_000,
   maxSeeds: 6,
-  maxVias: 3,
+  // A quartier's last streets, swept in one loop (routePlan's MAX_VIAS); ORS takes 50 points a request.
+  maxVias: 16,
 } as const
 
 /** Further off the target than this, a loop is asked for once more. */
@@ -69,7 +70,7 @@ function parseVias(value: unknown, start: [number, number], seedCount: number): 
 /** Repeated seeds are folded together rather than refused: each would spend a request on a loop already in the batch. */
 export function parseLoopRequest(body: unknown): LoopRequest | null {
   if (typeof body !== 'object' || body === null || Array.isArray(body)) return null
-  const { start: rawStart, distanceM, seeds, vias: rawVias, avoid } = body as Record<string, unknown>
+  const { start: rawStart, distanceM, seeds, vias: rawVias, firsts: rawFirsts } = body as Record<string, unknown>
 
   const start = lonLat(rawStart)
   if (!start) return null
@@ -81,8 +82,13 @@ export function parseLoopRequest(body: unknown): LoopRequest | null {
 
   const vias = rawVias === undefined ? undefined : parseVias(rawVias, start, seeds.length)
   if (vias === null) return null
-
-  if (avoid !== undefined && (!Array.isArray(avoid) || avoid.length > AVOID_LIMITS.perRequest || !avoid.every(isAvoidCircle))) return null
+  const firsts = rawFirsts === undefined ? undefined : rawFirsts
+  if (
+    firsts !== undefined &&
+    (!vias || !Array.isArray(firsts) || firsts.length !== vias.length || !firsts.every((n, k) => Number.isInteger(n) && n >= 1 && n <= vias[k]!.length))
+  ) {
+    return null
+  }
 
   const first = (seeds as number[]).flatMap((seed, k) => (seeds.indexOf(seed) === k ? [k] : []))
   return {
@@ -90,7 +96,7 @@ export function parseLoopRequest(body: unknown): LoopRequest | null {
     distanceM,
     seeds: first.map((k) => seeds[k] as number),
     ...(vias ? { vias: first.map((k) => vias[k]!) } : {}),
-    ...(avoid?.length ? { avoid: avoid.map(([lon, lat, radiusM]): AvoidCircle => [lon, lat, radiusM]) } : {}),
+    ...(firsts ? { firsts: first.map((k) => (firsts as number[])[k]!) } : {}),
   }
 }
 
@@ -116,6 +122,24 @@ export function createRoutingGateway(config: { apiKey: string }): RoutingGateway
 const drift = (distanceM: number, targetM: number) => Math.abs(distanceM - targetM) / targetM
 
 /**
+ * How many of the chain's vias make the tour whose straight length, stretched by the detour the first loop measured
+ * through `used` of them, comes closest to the target: the streets between close vias run far from the planner's guess.
+ */
+export function refitVias(start: [number, number], chain: readonly [number, number][], used: number, targetM: number, measuredM: number): number {
+  const detour = measuredM / Math.max(1, tourM([start, ...chain.slice(0, used)]))
+  let best = used
+  let bestOff = Infinity
+  for (let k = 1; k <= chain.length; k++) {
+    const off = Math.abs(tourM([start, ...chain.slice(0, k)]) * detour - targetM)
+    if (off < bestOff) {
+      bestOff = off
+      best = k
+    }
+  }
+  return best
+}
+
+/**
  * A round trip's length is a wish, so a loop too far off is asked for once more, scaled by its miss,
  * and the closer kept. Only once: a second miss is the network, not the arithmetic.
  */
@@ -123,17 +147,28 @@ async function loopFor(
   gateway: RoutingGateway,
   request: LoopRequest,
   seed: number,
-  vias: [number, number][] | undefined,
+  chain: [number, number][] | undefined,
+  used: number | undefined,
   signal: AbortSignal | undefined,
 ): Promise<RoundTripResult> {
-  const { start, distanceM: target, avoid } = request
+  const { start, distanceM: target } = request
   if (signal?.aborted) return { ok: false, kind: 'upstream' }
-  const first = await gateway.roundTrip({ start, lengthM: target, seed, avoid, signal, ...(vias ? { vias } : {}) })
-  // A tour's length is set by its vias: asking again would bring the same loop.
-  if (vias || !first.ok || drift(first.candidate.distanceM, target) <= MAX_DRIFT || signal?.aborted) return first
+  const firstCount = chain ? (used ?? chain.length) : 0
+  const vias = chain?.slice(0, firstCount)
+  const first = await gateway.roundTrip({ start, lengthM: target, seed, signal, ...(vias ? { vias } : {}) })
+  if (!first.ok || drift(first.candidate.distanceM, target) <= MAX_DRIFT || signal?.aborted) return first
+
+  if (chain) {
+    // A tour's length is set by its vias: only fewer, or more of the chain, can bring it closer.
+    const count = refitVias(start, chain, firstCount, target, first.candidate.distanceM)
+    if (count === firstCount) return first
+    const second = await gateway.roundTrip({ start, lengthM: target, seed, signal, vias: chain.slice(0, count) })
+    if (!second.ok) return first
+    return drift(second.candidate.distanceM, target) < drift(first.candidate.distanceM, target) ? second : first
+  }
 
   const correction = Math.min(MAX_CORRECTION, Math.max(1 / MAX_CORRECTION, target / first.candidate.distanceM))
-  const second = await gateway.roundTrip({ start, lengthM: target * correction, seed, avoid, signal })
+  const second = await gateway.roundTrip({ start, lengthM: target * correction, seed, signal })
   if (!second.ok) return first
   return drift(second.candidate.distanceM, target) < drift(first.candidate.distanceM, target) ? second : first
 }
@@ -144,7 +179,7 @@ export async function generateLoopRoutes(
   request: LoopRequest,
   { signal }: { signal?: AbortSignal } = {},
 ): Promise<LoopRoutesResult> {
-  const settled = await Promise.allSettled(request.seeds.map((seed, k) => loopFor(gateway, request, seed, request.vias?.[k], signal)))
+  const settled = await Promise.allSettled(request.seeds.map((seed, k) => loopFor(gateway, request, seed, request.vias?.[k], request.firsts?.[k], signal)))
 
   const candidates: RouteCandidate[] = []
   const failures = new Set<RoutingErrorKind>()

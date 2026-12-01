@@ -16,21 +16,27 @@ const c = HUE
  * table. Light keeps deeper steps: a zone mark needs 3:1 on a white card.
  */
 export const ZONE_HEX = {
-  light: ['#61788f', '#2f74e0', '#6a52d9', '#ae3cc2', '#d63a77'],
-  dark: ['#8a9bb0', '#5b9cf5', '#8f7cf0', '#c77ae6', '#f07aa8'],
+  light: [c.roZone1Light, '#2f74e0', '#651aa2', '#9549dc', '#d63a77'],
+  dark: [c.roZone1, '#0e86d2', '#b488fc', '#d44fcf', '#f4438f'],
 } as const
+
+/** Moderate, time in Z3: a neutral grey-blue, so it never joins the Z4-Z5 purple beside it. Sessions keep the ramp's Z3. */
+export const ZONE_MODERATE_HEX = { light: '#7a8aa0', dark: '#94a3b8' } as const
 
 /**
  * Status only, never a category: a delta takes one by what it means, not by
- * which way it moved (fatigue +6 is warn, fitness +4 is pos). Good is mint, to
- * match the default accent rather than add a third green. Light neg clears
+ * which way it moved (fatigue +6 is warn, fitness +4 is pos). Good is a green
+ * of its own, apart from the teal accent, so a judged value never reads as a
+ * button (design review, round 8). Light neg clears
  * 4.5:1 on its own 12 % tint (a missed day's "✕ 10 km"); dark neg is a soft
  * coral so an error does not read as Z5.
  */
 export const STATUS_HEX = {
   light: { pos: c.semGreenLight, warn: '#9a5b00', neg: '#c0352a' },
-  dark: { pos: '#2dd4a7', warn: '#f0b73c', neg: '#ff8a80' },
+  dark: { pos: '#5ad06a', warn: '#f0b73c', neg: '#ff8a80' },
 } as const
+
+export const DATA_DONE_HEX = { light: '#2a2e33', dark: '#a9b0b8' } as const
 
 /**
  * The same under every accent: colour is for data and the active state, never
@@ -155,54 +161,6 @@ function surfaceTokens(mode: 'light' | 'dark'): Record<string, string> {
   }
 }
 
-/**
- * Baked into src/map/styles by scripts/build-map-styles.ts. Only parks and
- * water take a muted hue, so the accent route stays the one bright colour.
- */
-export const MAP_STYLE_COLORS = {
-  dark: {
-    background: '#111212',
-    land: '#141615',
-    park: '#15261d',
-    water: '#13212e',
-    waterway: '#13212e',
-    building: '#171918',
-    roadMajor: '#252b2a',
-    roadMinor: '#1b201f',
-    roadCasing: '#171918',
-    path: '#232625',
-    rail: SURFACES.dark.line,
-    border: SURFACES.dark.line2,
-    placeLabel: SURFACES.dark.text2,
-    streetLabel: '#4f5856',
-    halo: SURFACES.dark.background,
-    hillshadeShadow: 'rgba(0, 0, 0, 0.07)',
-    hillshadeHighlight: 'rgba(255, 255, 255, 0.03)',
-  },
-  light: {
-    background: '#eef0ef',
-    // A whisper more contrast under clear glass: the rim still reads as an edge over a white road.
-    land: '#e3e8e5',
-    park: '#d3e6d0',
-    water: '#c6dbee',
-    waterway: '#c6dbee',
-    building: SURFACES.light.line,
-    roadMajor: '#fbfcfb',
-    roadMinor: '#f8f9f8',
-    roadCasing: SURFACES.light.line,
-    path: '#ffffff',
-    rail: SURFACES.light.line2,
-    border: SURFACES.light.line2,
-    placeLabel: SURFACES.light.text2,
-    streetLabel: '#9aa19f',
-    halo: SURFACES.light.background,
-    hillshadeShadow: 'rgba(0, 0, 0, 0.06)',
-    hillshadeHighlight: 'rgba(255, 255, 255, 0.07)',
-  },
-} as const
-
-export type MapStyleColors = { [K in keyof (typeof MAP_STYLE_COLORS)['dark']]: string }
-
 /** Text's AA floor: small accent labels must clear it. */
 const TEXT_CONTRAST = 4.5
 
@@ -288,6 +246,9 @@ export function glassTokens(mode: 'light' | 'dark'): Record<string, string> {
         '--tab-glass-fill': 'rgb(255 255 255 / 0.36)',
         '--clear-glass-fill': 'rgb(255 255 255 / 0.10)',
         '--clear-glass-filter': 'blur(8px) saturate(1.8)',
+        // Grey bar glass: a page's glow never tints the bar buttons.
+        '--bar-glass-filter': 'blur(18px) saturate(0) brightness(1.02)',
+        '--bar-glass-edge-filter': 'blur(1px) saturate(0) brightness(1.08)',
         '--sheet-glass-fill': 'rgb(250 251 250 / 0.55)',
         // Wider: a sheet sits over text that must not read through.
         '--sheet-glass-filter': 'blur(28px) saturate(2)',
@@ -303,6 +264,7 @@ export function glassTokens(mode: 'light' | 'dark'): Record<string, string> {
         // System-style fills for controls on the content layer
         '--fill-3': 'rgb(118 118 128 / 0.12)',
         '--fill-4': 'rgb(118 118 128 / 0.08)',
+        '--seg-glass-rim': 'rgb(0 0 0 / 0.06)',
         '--segmented-track': 'var(--fill-3)',
         '--segmented-pill': '#ffffff',
         '--segmented-pill-shadow': '0 3px 8px rgb(0 0 0 / 0.12), 0 1px 1px rgb(0 0 0 / 0.04)',
@@ -324,6 +286,8 @@ export function glassTokens(mode: 'light' | 'dark'): Record<string, string> {
         '--tab-glass-fill': 'rgb(34 38 37 / 0.60)',
         '--clear-glass-fill': 'rgb(16 18 18 / 0.22)',
         '--clear-glass-filter': 'blur(5px) saturate(1.6) brightness(0.9)',
+        '--bar-glass-filter': 'blur(12px) saturate(0) brightness(1.1)',
+        '--bar-glass-edge-filter': 'blur(1px) saturate(0) brightness(1.25)',
         '--sheet-glass-fill': 'rgb(28 31 31 / 0.80)',
         '--sheet-glass-filter': 'blur(28px) saturate(1.8)',
         '--sheet-fill': 'rgb(255 255 255 / 0.10)',
@@ -332,12 +296,14 @@ export function glassTokens(mode: 'light' | 'dark'): Record<string, string> {
         '--sheet-pill-shadow': 'inset 0 0.5px 0 rgb(255 255 255 / 0.3)',
         '--radio-ring': 'rgb(255 255 255 / 0.35)',
         '--shadow-sheet': '0 24px 60px rgb(0 0 0 / 0.35)',
-        '--tab-pill': 'rgb(255 255 255 / 0.11)',
+        // The selected segment everywhere: a white overlay on the glass track.
+        '--tab-pill': 'rgb(255 255 255 / 0.16)',
         '--fill-3': 'rgb(118 118 128 / 0.24)',
         '--fill-4': 'rgb(118 118 128 / 0.18)',
+        '--seg-glass-rim': 'rgb(255 255 255 / 0.12)',
         '--segmented-track': 'var(--fill-3)',
-        '--segmented-pill': '#4b504f',
-        '--segmented-pill-shadow': '0 2px 6px rgb(0 0 0 / 0.35)',
+        '--segmented-pill': 'rgb(255 255 255 / 0.16)',
+        '--segmented-pill-shadow': 'none',
         '--card-edge': 'inset 0 0 0 0.5px rgb(255 255 255 / 0.07)',
         '--row-separator': 'rgb(255 255 255 / 0.08)',
         '--scrim-sheet': 'rgb(0 0 0 / 0.45)',
@@ -401,6 +367,7 @@ function semanticTokens(mode: 'light' | 'dark'): Record<string, string> {
     '--zone-3': ZONE_HEX[mode][2],
     '--zone-4': ZONE_HEX[mode][3],
     '--zone-5': ZONE_HEX[mode][4],
+    '--zone-moderate': ZONE_MODERATE_HEX[mode],
     '--zone-1-text': ZONE_TEXT_HEX[mode][0]!,
     '--zone-2-text': ZONE_TEXT_HEX[mode][1]!,
     '--zone-3-text': ZONE_TEXT_HEX[mode][2]!,
@@ -411,6 +378,12 @@ function semanticTokens(mode: 'light' | 'dark'): Record<string, string> {
     '--chart-hard': 'var(--zone-4)',
     '--chart-ground-contact': mode === 'dark' ? c.amber500 : c.amberLine,
     '--chart-brand': 'var(--accent)',
+    // The current block reads as the athlete's own colour on Plan and Progress alike.
+    '--plan-phase': 'var(--accent)',
+    '--plan-phase-text': 'var(--accent-text)',
+    // Done against a target: a neutral ink, so the accent never reads as "good", as Z2 or as Z5.
+    '--data-done': DATA_DONE_HEX[mode],
+    '--data-done-soft': `color-mix(in srgb, ${DATA_DONE_HEX[mode]} 30%, transparent)`,
     // The busiest street's colour: in dark, the near-white the additive heat map burns to.
     '--heat-end': mode === 'dark' ? 'color-mix(in srgb, var(--accent) 35%, #ffffff)' : 'color-mix(in srgb, var(--accent) 45%, #000000)',
     '--ro-accent': 'var(--accent)',

@@ -1,4 +1,4 @@
-import { ChevronRight } from 'lucide-react'
+import { cardClass } from '@/components/ui/Card'
 import { RUN_CHART_LINE } from '@/lib/colors'
 import { formatDistance } from '@/lib/formatters'
 import { t } from '@/i18n'
@@ -26,16 +26,19 @@ function path(samples: number[], invert: boolean, top: number): string | null {
     .join(' ')
 }
 
+/** Whether either line can be drawn. */
+export function hasPaceHrPreview(paceSamples: number[] | null, hrSamples: number[] | null): boolean {
+  return !!(paceSamples && path(paceSamples, true, 0)) || !!(hrSamples && path(hrSamples, false, 0))
+}
+
 export function PaceHrPreview({
   paceSamples,
   hrSamples,
   distanceKm,
-  onShowCharts,
 }: {
   paceSamples: number[] | null
   hrSamples: number[] | null
   distanceKm: number
-  onShowCharts?: () => void
 }) {
   const s = t.activity.pacePreview
   const pace = paceSamples ? path(paceSamples, true, 0) : null
@@ -43,37 +46,23 @@ export function PaceHrPreview({
   if (!pace && !hr) return null
 
   return (
-    <section className="flex flex-col gap-1.5" data-testid="pace-hr-preview">
+    <section className={cardClass({ className: 'flex flex-col gap-2' })} data-testid="pace-hr-preview">
       <div className="flex items-baseline justify-between gap-3">
-        <h3 className="flex flex-wrap items-baseline gap-x-2 text-[13.5px] font-semibold text-foreground">
-          {s.title}
-          <span aria-hidden className="text-[11px] font-normal text-muted-foreground">
-            <span style={{ color: RUN_CHART_LINE.pace }}>{s.pace}</span>
-            {' · '}
-            <span style={{ color: RUN_CHART_LINE.hr }}>{s.hr}</span>
-          </span>
-        </h3>
-        {onShowCharts && (
-          <button type="button" onClick={onShowCharts} className="hit-44 inline-flex items-center gap-0.5 text-[11.5px] font-medium text-accent-text">
-            {s.openCharts}
-            <ChevronRight size={14} strokeWidth={2.4} aria-hidden />
-          </button>
-        )}
+        <h3 className="text-headline text-foreground">{s.title}</h3>
+        <span className="shrink-0 whitespace-nowrap text-[12px] text-muted-foreground" data-testid="preview-distance">
+          {`${formatDistance(distanceKm)} ${t.units.km}`}
+        </span>
       </div>
       <svg
         viewBox={`0 0 ${W} ${pace && hr ? H : LANE_H}`}
         preserveAspectRatio="none"
-        className={pace && hr ? 'h-[64px] w-full' : 'h-[28px] w-full'}
+        className={pace && hr ? 'h-[70px] w-full' : 'h-[32px] w-full'}
         role="img"
         aria-label={s.title}
       >
-        {pace && <path d={pace} fill="none" stroke={RUN_CHART_LINE.pace} strokeWidth="1.4" vectorEffect="non-scaling-stroke" data-testid="preview-pace" />}
-        {hr && <path d={hr} fill="none" stroke={RUN_CHART_LINE.hr} strokeWidth="1.4" vectorEffect="non-scaling-stroke" data-testid="preview-hr" />}
+        {pace && <path d={pace} fill="none" stroke={RUN_CHART_LINE.pace} strokeWidth="2.5" vectorEffect="non-scaling-stroke" data-testid="preview-pace" />}
+        {hr && <path d={hr} fill="none" stroke={RUN_CHART_LINE.hr} strokeWidth="2.5" vectorEffect="non-scaling-stroke" data-testid="preview-hr" />}
       </svg>
-      <div aria-hidden className="flex justify-between text-[11px] leading-none text-muted-foreground" data-testid="preview-ends">
-        <span>{s.start}</span>
-        <span>{`${formatDistance(distanceKm)} ${t.units.km}`}</span>
-      </div>
     </section>
   )
 }

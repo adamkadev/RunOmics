@@ -5,9 +5,10 @@ import { getOfficialRaceResults } from '@/infrastructure/repositories/JsonRaceRe
 import { creditedEffortSeconds, matchesEffortDistance, officialResultsByActivityId, type OfficialRaceResult } from '@/domain/activity/raceResult'
 import { EFFORTS, DISTANCE_KEY } from '@/domain/activity/effort'
 import { t } from '@/i18n'
-import type { RecordEntry } from '@/domain/race/records'
+import type { RecordEntry, RunRecord } from '@/domain/race/records'
+import type { PbYear } from '@/domain/goals/types'
 
-export type { RecordEntry } from '@/domain/race/records'
+export type { RecordEntry, RunRecord } from '@/domain/race/records'
 
 export { EFFORTS, DISTANCE_KEY }
 
@@ -58,11 +59,14 @@ export async function getRecords(): Promise<RecordEntry[]> {
   return records
 }
 
-function computeRecords(activities: Activity[]): RecordEntry[] {
-  const pbYears = getPbYears()
+export function computeRecords(
+  activities: Activity[],
+  pbYears: PbYear[] = getPbYears(),
+  officialResults: OfficialRaceResult[] = getOfficialRaceResults(),
+): RecordEntry[] {
   const activityMap = new Map(activities.map((a) => [a.id, a]))
-  const computed = computeBestEfforts(activities)
-  const officialByActivityId = officialResultsByActivityId(getOfficialRaceResults())
+  const computed = computeBestEfforts(activities, officialResults)
+  const officialByActivityId = officialResultsByActivityId(officialResults)
 
   const officialPbs = new Map<string, { seconds: number; activityId: string | null }>()
   for (const year of pbYears) {
@@ -78,7 +82,9 @@ function computeRecords(activities: Activity[]): RecordEntry[] {
 
   const effortRecords: RecordEntry[] = EFFORTS.map(({ key, label, km }) => {
     const official = officialPbs.get(key)
-    if (official) {
+    const best = computed.get(key) ?? null
+    // A chip time is trusted over a GPS effort only until a run beats it.
+    if (official && !(best && Math.round(best.seconds) < official.seconds)) {
       const activity = official.activityId ? activityMap.get(official.activityId) : undefined
       const date = activity?.date ?? null
       return {
@@ -93,7 +99,6 @@ function computeRecords(activities: Activity[]): RecordEntry[] {
       }
     }
 
-    const best = computed.get(key) ?? null
     // The winning effort can itself be official: creditedEffortSeconds credits
     // chip times into the computed set.
     const bestResult = best?.activityId ? officialByActivityId.get(best.activityId) : undefined
@@ -139,6 +144,37 @@ function computeRecords(activities: Activity[]): RecordEntry[] {
       }
 
   return [...effortRecords, longestRecord]
+}
+
+/** Whole 30 s marks up to a mile ("sub-3:30"), whole 5 min beyond it ("sub-20", "sub-1:40"). */
+function markStep(km: number): number {
+  return km < 2 ? 30 : 300
+}
+
+/** The longest distance the run holds the record over, against the best before it. */
+export function runRecord(
+  activity: Pick<Activity, 'id' | 'date'>,
+  records: RecordEntry[],
+  activities: Activity[] = getAllActivities(),
+  pbYears: PbYear[] = getPbYears(),
+  officialResults: OfficialRaceResult[] = getOfficialRaceResults(),
+): RunRecord | null {
+  const held = EFFORTS.filter(({ key }) => records.some((r) => r.key === key && r.activityId === activity.id && r.seconds !== null))
+  const effort = held.at(-1)
+  if (!effort) return null
+  const seconds = records.find((r) => r.key === effort.key)!.seconds!
+  const before = activities.filter((a) => a.date < activity.date)
+  const ids = new Set(before.map((a) => a.id))
+  const earlierPbs = pbYears.map((year) => ({ ...year, entries: year.entries.filter((entry) => ids.has(entry.activityId)) }))
+  const previousSeconds = computeRecords(before, earlierPbs, officialResults).find((r) => r.key === effort.key)?.seconds ?? null
+  const step = markStep(effort.km)
+  const mark = Math.ceil(seconds / step) * step
+  return {
+    key: effort.key,
+    seconds,
+    previousSeconds,
+    milestoneSeconds: previousSeconds !== null && previousSeconds >= mark && seconds < mark ? mark : null,
+  }
 }
 
 export function getMostRecentRecord(records: RecordEntry[]): RecordEntry | null {

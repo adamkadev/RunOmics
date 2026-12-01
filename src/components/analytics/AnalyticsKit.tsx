@@ -1,17 +1,16 @@
 'use client'
 
-import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react'
 import { createPortal } from 'react-dom'
-import { X } from 'lucide-react'
-import { useFocusTrap } from '@/lib/useFocusTrap'
-import { useScrollLock } from '@/lib/useScrollLock'
-import { GlassLayers } from '@/components/ui/GlassSurface'
+import { Check, ChevronDown } from 'lucide-react'
+import { BAR_HEIGHT } from '@/components/layout/CompactTitleBar'
+import { GlassLayers, glassClass } from '@/components/ui/GlassSurface'
 import { cn } from '@/lib/utils'
-import { formatDate } from '@/lib/formatters'
+import { formatDate, formatMonthShortYear } from '@/lib/formatters'
 import { linePath } from '@/lib/linePath'
 import type { DeltaTone } from '@/lib/deltaTone'
 import { cardClass } from '@/components/ui/Card'
-import { EYEBROW_CLASS } from '@/components/ui/SectionLabel'
+import { Sheet } from '@/components/ui/Sheet'
 import type { StatTone } from '@/components/ui/Stat'
 import { t } from '@/i18n'
 
@@ -21,30 +20,22 @@ import { t } from '@/i18n'
  * gone; the title itself opens the card's explanation. The card itself is the
  * app's one (v4.17): radius 16, a line border, the surface, 18 x 20 padding.
  */
-export function Card({ children, className, testId }: { children: ReactNode; className?: string; testId?: string }) {
+export function Card({ children, className, testId, ref }: { children: ReactNode; className?: string; testId?: string; ref?: Ref<HTMLElement> }) {
   return (
-    <section data-testid={testId} className={cardClass({ className: cn('flex flex-col gap-3', className) })}>
+    <section ref={ref} data-testid={testId} className={cardClass({ className: cn('flex flex-col gap-3', className) })}>
       {children}
     </section>
   )
 }
 
-/**
- * A card title: 15 px at 600, with its caption 13 px muted. One rule for the
- * caption (L5): on the title's line, at the right, only while the whole of
- * it fits there; otherwise on its own line under the title, from the left -
- * never a right-aligned caption wrapped under the title, as Temperature
- * cost's was. No measuring: in a wrapping row the caption moves down when
- * its one-line width does not fit beside the title, and alone on its line
- * `justify-between` puts it at the start.
- */
+/** The caption sits right of the title while it fits, else under it from the left: a wrapping row, no measuring. */
 export function CardHead({ title, caption, about, right }: { title: string; caption?: ReactNode; about?: string; right?: ReactNode }) {
   const [open, setOpen] = useState(false)
   // Never truncated: « Coût de la chaleur » lost half its width on a phone.
   // The title keeps its words whole and the caption moves under it when the
   // two do not fit one line - squeezed beside a long caption, the title broke
   // letter by letter.
-  const titleClass = 'min-w-0 text-pretty text-left text-[15px] font-semibold leading-snug text-foreground'
+  const titleClass = 'min-w-0 text-pretty text-left text-headline text-foreground'
   return (
     <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1" data-card-head>
       {about ? (
@@ -52,18 +43,18 @@ export function CardHead({ title, caption, about, right }: { title: string; capt
           type="button"
           onClick={() => setOpen(true)}
           aria-haspopup="dialog"
-          className={cn(titleClass, 'rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring')}
+          className={cn(titleClass, 'hit-44 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring')}
         >
           {title}
         </button>
       ) : (
         <h2 className={titleClass}>{title}</h2>
       )}
-      {right ?? (caption && <span data-card-caption className="min-w-0 text-left text-[13px] leading-[18px] text-pretty text-muted-foreground">{caption}</span>)}
+      {right ?? (caption && <span data-card-caption className="min-w-0 text-left text-xs leading-4 text-pretty text-muted-foreground">{caption}</span>)}
       {open && about && (
-        <Dialog title={title} onClose={() => setOpen(false)}>
-          <p className="text-sm leading-normal text-[var(--text-2)]">{about}</p>
-        </Dialog>
+        <Sheet title={title} label={title} onClose={() => setOpen(false)}>
+          <p className="pb-2 pt-1 text-sm leading-normal text-[var(--text-2)]">{about}</p>
+        </Sheet>
       )}
     </div>
   )
@@ -85,7 +76,7 @@ export function Sentence({ children, className, testId }: { children: ReactNode;
 export function Headline({ value, unit, note, noteStyle, valueStyle, testId }: { value: ReactNode; unit?: ReactNode; note?: ReactNode; noteStyle?: CSSProperties; valueStyle?: CSSProperties; testId?: string }) {
   return (
     <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
-      <span className="text-[26px] font-semibold leading-tight tracking-[-0.01em] text-foreground" style={valueStyle} data-testid={testId}>
+      <span className="text-[26px] font-bold leading-tight tracking-[-0.01em] text-foreground" style={valueStyle} data-testid={testId}>
         {value}
         {unit != null && <span className="ml-1 text-[13px] font-normal tracking-normal text-muted-foreground">{unit}</span>}
       </span>
@@ -105,29 +96,47 @@ export const STAT_TONE: Record<DeltaTone, StatTone> = { good: 'pos', worse: 'war
 export { Legend, LegendItem } from '@/components/ui/Legend'
 
 /** Start, middle and end of a window, the end read as Today while it is. */
+/** A window across a new year reads "Nov ’25 · May ’26 · Nov ’26", so no tick could be any year. */
 export function windowLabels(dates: string[], live: boolean): string[] {
   if (!dates.length) return []
-  const bare = (iso: string) => formatDate(iso, { style: 'bare', year: 'never' })
+  const spansYears = dates[0]!.slice(0, 4) !== dates[dates.length - 1]!.slice(0, 4)
+  const bare = (iso: string) => (spansYears ? formatMonthShortYear(iso) : formatDate(iso, { style: 'bare', year: 'never' }))
   const mid = dates[Math.floor((dates.length - 1) / 2)]!
   return [bare(dates[0]!), bare(mid), live ? t.analytics.cards.today : bare(dates[dates.length - 1]!)]
 }
 
-/** A row's trend line, 24 pt tall and muted; `lowerUp` for a time, where faster is a smaller number. */
-export function Spark({ values, lowerUp = false }: { values: number[]; lowerUp?: boolean }) {
+/** A row's trend line, muted by default; `lowerUp` for a time, where faster is a smaller number. */
+export function Spark({ values, lowerUp = false, height = 24, color = 'var(--muted-foreground)', width = 1.5 }: { values: number[]; lowerUp?: boolean; height?: number; color?: string; width?: number }) {
   if (values.length < 2) return <span />
   const min = Math.min(...values)
   const max = Math.max(...values)
   const pad = (max - min) * 0.3 || 1
-  const d = lowerUp ? linePath(values.map((v) => -v), -(max + pad), -(min - pad), 1000, 24) : linePath(values, min - pad, max + pad, 1000, 24)
+  const d = lowerUp ? linePath(values.map((v) => -v), -(max + pad), -(min - pad), 1000, height) : linePath(values, min - pad, max + pad, 1000, height)
   return (
-    <svg width="100%" height="24" viewBox="0 0 1000 24" preserveAspectRatio="none" className="block" aria-hidden data-testid="spark">
-      <path d={d} fill="none" stroke="var(--muted-foreground)" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
+    <svg width="100%" height={height} viewBox={`0 0 1000 ${height}`} preserveAspectRatio="none" className="block" aria-hidden data-testid="spark">
+      <path d={d} fill="none" stroke={color} strokeWidth={width} strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
     </svg>
   )
 }
 
-/** Axis labels under a chart, spread end to end: 11 px muted. */
-export function AxisLabels({ labels, className }: { labels: string[]; className?: string }) {
+/** Axis labels under a chart: spread end to end, or under their bars' centres when given `at` slots out of `slots`. */
+export function AxisLabels({ labels, className, at, slots }: { labels: string[]; className?: string; at?: number[]; slots?: number }) {
+  if (at && slots) {
+    return (
+      <div className={cn('relative h-[1em] text-caption leading-none text-muted-foreground', className)} aria-hidden>
+        {labels.map((label, i) => {
+          const slot = at[i] ?? 0
+          // The end labels hold the chart's edges rather than spill past the card.
+          const style = slot === 0 ? { left: 0 } : slot === slots - 1 ? { right: 0 } : { left: `${((slot + 0.5) / slots) * 100}%`, transform: 'translateX(-50%)' }
+          return (
+            <span key={i} className="absolute top-0 whitespace-nowrap" style={style}>
+              {label}
+            </span>
+          )
+        })}
+      </div>
+    )
+  }
   return (
     <div className={cn('flex justify-between text-caption leading-none text-muted-foreground', className)} aria-hidden>
       {labels.map((label, i) => (
@@ -137,120 +146,121 @@ export function AxisLabels({ labels, className }: { labels: string[]; className?
   )
 }
 
-/**
- * The page's one period control (v4.17), right of the title: a header
- * toggle in glass, as SegmentedTabs' barMirror recipe (Liquid Glass v2,
- * section 11) - 36 pt segments in a 44 pt capsule, the chosen one on the tab
- * bar's pill. It stays a radiogroup: a period filters the tab under it, it
- * is not a tab of its own.
- */
-export function PeriodControl<P extends string>({ periods, value, onChange }: { periods: readonly P[]; value: P; onChange: (p: P) => void }) {
-  const s = t.analytics.cards.period
-  return (
-    // data-bar-segments: the compact top bar carries it once it scrolls away.
-    <div role="radiogroup" aria-label={s.label} data-bar-segments className="lg flex h-11 shrink-0 p-1">
-      <GlassLayers />
-      {periods.map((p) => (
-        <button
-          key={p}
-          type="button"
-          role="radio"
-          aria-checked={p === value}
-          // "4W" on screen, "4 weeks" read aloud (3.1.0).
-          aria-label={s.words[p]}
-          onClick={() => onChange(p)}
-          className={cn(
-            'lg-press hit-44 flex h-9 items-center justify-center whitespace-nowrap rounded-full px-3.5 text-[15px] text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-            p === value ? 'bg-[var(--tab-pill)] font-semibold' : 'font-medium',
-          )}
-        >
-          {s.short[p]}
-        </button>
-      ))}
-    </div>
-  )
+/** One round button, so the compact bar carries it as any page's button; its menu is a radiogroup, not tabs. */
+interface PeriodCopy {
+  label: string
+  button: (words: string) => string
+  short: Record<string, string>
+  words: Record<string, string>
 }
 
-const DIALOG_TONE: Record<StatTone, string> = {
-  pos: 'var(--pos)',
-  warn: 'var(--warn)',
-  neg: 'var(--neg)',
-  muted: 'var(--muted-foreground)',
-}
-
-/**
- * The page's one dialog (v4.17): a centred modal, 520 wide at most, radius
- * 18, over a 55% scrim blurred 2 px - no bottom-sheet handle. An eyebrow and
- * a 19 px title with a close button, the body, then its actions on the right
- * (Close alone unless it has its own). Focus stays inside, Escape closes it
- * and the page under it does not scroll.
- */
-export function Dialog({
-  title,
-  eyebrow,
-  eyebrowTone = 'muted',
-  onClose,
-  actions,
-  children,
+export function PeriodControl<P extends string>({
+  periods,
+  value,
+  onChange,
+  copy = t.analytics.cards.period,
 }: {
-  title: string
-  eyebrow?: string
-  eyebrowTone?: StatTone
-  onClose: () => void
-  /** The dialog's buttons, the primary one last; none, and it has no footer. */
-  actions?: ReactNode
-  children: ReactNode
+  periods: readonly P[]
+  value: P
+  onChange: (p: P) => void
+  copy?: PeriodCopy
 }) {
-  const trapRef = useFocusTrap<HTMLDivElement>()
-  const titleId = useId()
-  useScrollLock()
+  const s = copy
+  const [at, setAt] = useState<{ top: string; right: number } | null>(null)
+  const buttonRef = useRef<HTMLButtonElement>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
+  const menuId = useId()
+  const open = at !== null
+
+  function toggle() {
+    const box = buttonRef.current?.getBoundingClientRect()
+    if (open || !box) return setAt(null)
+    // Pressed from the compact bar, the button itself has scrolled away: the menu drops from the bar instead.
+    setAt({ top: `max(${box.bottom + 8}px, calc(var(--safe-top) + ${BAR_HEIGHT}px))`, right: window.innerWidth - box.right })
+  }
+
+  function pick(p: P) {
+    onChange(p)
+    setAt(null)
+    buttonRef.current?.focus({ preventScroll: true })
+  }
 
   useEffect(() => {
-    const handler = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
+    if (!open) return
+    const outside = (event: PointerEvent) => {
+      const target = event.target as Node
+      if (!menuRef.current?.contains(target) && !buttonRef.current?.contains(target)) setAt(null)
     }
-    document.addEventListener('keydown', handler)
-    return () => document.removeEventListener('keydown', handler)
-  }, [onClose])
+    const key = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      setAt(null)
+      buttonRef.current?.focus({ preventScroll: true })
+    }
+    const close = () => setAt(null)
+    document.addEventListener('pointerdown', outside)
+    document.addEventListener('keydown', key)
+    window.addEventListener('scroll', close, { passive: true })
+    menuRef.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus({ preventScroll: true })
+    return () => {
+      document.removeEventListener('pointerdown', outside)
+      document.removeEventListener('keydown', key)
+      window.removeEventListener('scroll', close)
+    }
+  }, [open])
 
-  // Under the status bar, as every sheet: the strip dims itself (useScrollLock).
-  return createPortal(
-    <div className="fixed inset-x-0 bottom-0 top-[var(--safe-top)] z-50 flex items-center justify-center p-4 sm:p-6" style={{ touchAction: 'none' }}>
-      <div className="absolute inset-0 animate-fade-in bg-[var(--scrim-sheet)]" onClick={onClose} aria-hidden />
-      <div
-        ref={trapRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        className="relative flex max-h-full w-full max-w-[520px] animate-fade-up flex-col gap-3.5 overflow-y-auto overscroll-contain rounded-[28px] bg-[var(--raised)] px-[22px] py-[22px] shadow-[var(--shadow-modal)]"
+  return (
+    <>
+      <button
+        ref={buttonRef}
+        type="button"
+        // The compact top bar keeps this button once the page scrolls.
+        data-bar-action="period"
+        data-testid="period-button"
+        // Starts with the visible "4 weeks", so a voice command that says what it sees finds it.
+        aria-label={`${s.short[value]} · ${s.label}`}
+        aria-expanded={open}
+        aria-controls={open ? menuId : undefined}
+        onClick={toggle}
+        className={glassClass('bar', 'hit-44 flex h-11 min-w-11 shrink-0 items-center justify-center gap-0.5 pl-3.5 pr-2.5 text-[15px] font-semibold text-foreground')}
       >
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex min-w-0 flex-col gap-1.5">
-            {eyebrow && (
-              <span className={EYEBROW_CLASS} style={{ color: DIALOG_TONE[eyebrowTone] }}>
-                {eyebrow}
-              </span>
-            )}
-            <h2 id={titleId} className="text-title-3 text-foreground text-pretty">
-              {title}
-            </h2>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label={t.analytics.cards.close}
-            className="-mr-2 -mt-2 flex size-11 shrink-0 items-center justify-center rounded-full bg-[var(--fill-3)] text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        <GlassLayers />
+        <span>{s.short[value]}</span>
+        <ChevronDown size={14} strokeWidth={2.4} aria-hidden="true" />
+      </button>
+      {at &&
+        createPortal(
+          <div
+            ref={menuRef}
+            id={menuId}
+            role="radiogroup"
+            aria-label={s.label}
+            data-testid="period-menu"
+            className={glassClass('bar', 'lg-fade-in fixed z-50 flex min-w-32 flex-col gap-0.5 rounded-[22px] p-1.5')}
+            style={{ top: at.top, right: at.right }}
           >
-            <X size={20} strokeWidth={2.2} aria-hidden />
-          </button>
-        </div>
-        {children}
-        {/* One way to dismiss (design review, Oct 2026): the × above, the
-            backdrop and Escape. A second "Close" beside it said the same. */}
-        {actions && <div className="flex justify-end gap-2">{actions}</div>}
-      </div>
-    </div>,
-    document.body,
+            <GlassLayers />
+            {periods.map((p) => (
+              <button
+                key={p}
+                type="button"
+                role="radio"
+                aria-checked={p === value}
+                // "4 sem." on screen, "4 semaines" read aloud (3.1.0).
+                aria-label={s.words[p]}
+                onClick={() => pick(p)}
+                className={cn(
+                  'lg-press flex h-11 items-center justify-between gap-3 rounded-full px-3.5 text-[15px] text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                  p === value ? 'bg-[var(--tab-pill)] font-semibold' : 'font-medium',
+                )}
+              >
+                {s.short[p]}
+                {p === value && <Check size={16} strokeWidth={2.4} aria-hidden="true" />}
+              </button>
+            ))}
+          </div>,
+          document.body,
+        )}
+    </>
   )
 }
 
@@ -384,13 +394,8 @@ export function ChartScrub({
   )
 }
 
-/**
- * The one "this week" mark on a weekly bar (v4.17): a week still under way is
- * dashed, as a planned session is. Weekly distance draws it as a dashed accent
- * outline over no fill; Long run and Time in zones keep their colours inside
- * the same dashed outline.
- */
-export const THIS_WEEK_BORDER = '1.5px dashed var(--accent)'
+/** The week under way is dashed, as a planned session is; grey, since the accent never marks measured data. */
+export const THIS_WEEK_BORDER = '1.5px dashed var(--data-done)'
 
 /** A missed week's outline: a plan it had, and nothing run against it. */
 export const MISSED_WEEK_BORDER = '1.5px dashed var(--muted-foreground)'

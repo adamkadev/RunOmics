@@ -5,14 +5,13 @@ import {
   ROUTE_W_NEW_OFF,
   ROUTE_W_NEW_ON,
   ROUTE_W_TRAFFIC,
+  NO_ROUTE_CONTEXT,
   measureRoute,
-  routeStart,
   scoreRoutes,
 } from '../routeScore'
 import type { SessionDay } from '../climbBudget'
 import type { RouteCandidate, RoutePreferences } from '../types'
-import { projectX, projectY } from '../grid'
-import { PROJ, areaFile, at, cells, rect, testArea, unit } from './areaFixture'
+import { at, cells, testArea } from './areaFixture'
 
 const index = buildAreaIndex(testArea())
 /** Row 0 (y 0–150 m) has been run, from x 0 to 1200 m. */
@@ -96,6 +95,8 @@ describe('measureRoute', () => {
     expect(measureRoute(index, visited, candidate(5, []))).toEqual({
       lengthM: 0,
       newShare: 0,
+      unitNewShare: null,
+      unitGain: null,
       busyShare: 0,
       trafficFreeShare: 0,
       trailShare: 0,
@@ -239,49 +240,23 @@ describe('scoreRoutes', () => {
   })
 })
 
-describe('routeStart', () => {
-  const area = buildAreaIndex(
-    areaFile([
-      unit('test-r', 'R', rect(0, 0, 600, 600), cells(0, 3, 0, 3, [[1, 0]]), { label: at(500, 500) }),
-      unit('test-empty', 'Empty', rect(600, 0, 900, 300), []),
-    ]),
-  )
+describe('a quartier asked for', () => {
+  const NEW: RoutePreferences = { avoidBusyRoads: false, newStreetsFirst: true, flatForReps: false }
+  const inAlpha = candidate(1, [[0, 375], [600, 375], [0, 375]])
+  const inDelta = candidate(2, [[600, 375], [1200, 375], [600, 375]])
 
-  function expectAt(point: [number, number] | null, x: number, y: number) {
-    const [lon, lat] = at(x, y)
-    expect(point![0]).toBeCloseTo(lon, 9)
-    expect(point![1]).toBeCloseTo(lat, 9)
-  }
-
-  it('is the centre of the runnable cell nearest the label', () => {
-    expectAt(routeStart(area, 'test-r'), 525, 525)
+  it("ranks first the loop through the quartier's own new streets, though the other is as new", () => {
+    expect(scoreRoutes(index, visited, [inAlpha, inDelta], 1200, NEW, NO_ROUTE_CONTEXT, 'test-alpha')[0]!.candidate.seed).toBe(1)
+    expect(scoreRoutes(index, visited, [inAlpha, inDelta], 1200, NEW, NO_ROUTE_CONTEXT, 'test-delta')[0]!.candidate.seed).toBe(2)
   })
 
-  it('moves off a cell under a spot to the nearest clear one', () => {
-    const start = routeStart(area, 'test-r', [[...at(525, 525), 40]])!
-    const metres = Math.hypot(projectX(PROJ, start[0]) - 525, projectY(PROJ, start[1]) - 525)
-    expect(metres).toBeCloseTo(150, 6)
+  it('measures the new share inside the quartier, and none without one', () => {
+    expect(measureRoute(index, visited, inDelta, 'test-alpha').unitNewShare).toBe(0)
+    expect(measureRoute(index, visited, inDelta).unitNewShare).toBeNull()
   })
 
-  it('keeps the nearest cell when every cell is under a spot', () => {
-    expectAt(routeStart(area, 'test-r', [[...at(300, 300), 250]]), 525, 525)
-  })
-
-  it('skips the cells without a way, even the one holding the label', () => {
-    // The label sits in (1,0), which is not runnable; (0,0) is the nearest that is.
-    const offWay = buildAreaIndex(areaFile([unit('test-r', 'R', rect(0, 0, 600, 600), cells(0, 3, 0, 3, [[1, 0]]), { label: at(200, 60) })]))
-    expectAt(routeStart(offWay, 'test-r'), 75, 75)
-  })
-
-  it('is not home’s cell in the quartier home is in: the provider is never sent home', () => {
-    // Home (60, 60) is in R's runnable corner cell (0,0); the start is the label's cell, across the quartier.
-    const start = routeStart(area, 'test-r')!
-    const metres = Math.hypot(projectX(PROJ, start[0]) - 60, projectY(PROJ, start[1]) - 60)
-    expect(metres).toBeGreaterThan(600)
-  })
-
-  it('is null for an unknown unit or one without runnable cells', () => {
-    expect(routeStart(area, 'nope')).toBeNull()
-    expect(routeStart(area, 'test-empty')).toBeNull()
+  it("counts the quartier's streets the loop runs first, over all of them", () => {
+    expect(measureRoute(index, visited, inAlpha, 'test-alpha').unitGain).toBeCloseTo(3 / 14)
+    expect(measureRoute(index, visited, inAlpha).unitGain).toBeNull()
   })
 })

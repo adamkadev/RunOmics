@@ -1,10 +1,13 @@
+import type { Metadata } from 'next'
 import { getActivities } from '@/application/usecases/GetActivities'
 import { getPlannedWorkouts } from '@/application/usecases/GetPlannedWorkouts'
 import { getTrainingPlan } from '@/application/usecases/GetTrainingPlan'
 import { getNextRace } from '@/application/usecases/GetNextRace'
+import { getMonthKmGoals } from '@/application/usecases/GetGoalsData'
 import { getTrainingZones } from '@/application/usecases/GetTrainingZones'
 import { getAthleteProfile } from '@/application/usecases/GetAthleteProfile'
-import { getCoachingOverview } from '@/application/coaching/GetCoachingView'
+import { archivedPlans, getCoachingOverview, getPastSessions } from '@/application/coaching/GetCoachingView'
+import { pastBlockSpans } from '@/domain/coaching/blockSpan'
 import { getExploreHome } from '@/application/usecases/GetExploreAreas'
 import { getCrossTrainingEntries } from '@/application/usecases/GetCrossTraining'
 import { getReturnProgress } from '@/application/usecases/GetReturnProgress'
@@ -15,8 +18,11 @@ import { sessionForRun } from '@/domain/coaching/sessionForRun'
 import { planCoachingView } from '@/components/plan/planCoachingView'
 import { appTodayIso } from '@/lib/calendarDate'
 import { loadData } from '@/application/usecases/LoadData'
+import { t } from '@/i18n'
 
-export const revalidate = 3600
+export const metadata: Metadata = { title: t.pages.plan.title }
+
+export const revalidate = 86400
 
 export default async function PlanPage() {
   await loadData()
@@ -40,8 +46,9 @@ export default async function PlanPage() {
       nextRace={nextRace}
       trainingZones={trainingZones}
       hrZoneBoundsBpm={athlete.hrZoneBoundsBpm ?? null}
-      coaching={coaching ? planCoachingView(coaching) : null}
+      coaching={coaching ? planCoachingView(coaching, pastBlockSpans(coaching.plan, archivedPlans()), getPastSessions(coaching.plan, today)) : null}
       returnProgress={returnProgress?.ongoing ? returnProgress : null}
+      monthKmGoals={await getMonthKmGoals(today)}
       today={today}
       // Only whether there is one: the area and the runs stay on the server.
       exploreAvailable={getExploreHome() !== null}

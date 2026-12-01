@@ -4,9 +4,11 @@ import { useId, useState } from 'react'
 import Link from 'next/link'
 import { ArrowDownRight, ArrowRight, ArrowUpRight, ChevronRight } from 'lucide-react'
 import { DELTA_TONE_COLOR } from '@/lib/deltaTone'
-import { VerdictEyebrow } from '@/components/ui/Verdict'
+import { cardClass } from '@/components/ui/Card'
+import { EYEBROW_CLASS } from '@/components/ui/SectionLabel'
+import type { StatTone } from '@/components/ui/Stat'
 import { t } from '@/i18n'
-import { Button, ButtonLink } from '@/components/ui/Button'
+import { ButtonLink } from '@/components/ui/Button'
 import { Sheet } from '@/components/ui/Sheet'
 import type { Direction, TabRead } from './coachReadTabs'
 import type { Trend } from './analyticsView'
@@ -29,7 +31,10 @@ const TREND_COLOR: Record<Trend, string> = {
   declining: DELTA_TONE_COLOR.worse,
 }
 
-const LINK = 'inline-flex min-h-11 items-center gap-0.5 text-[13px] font-medium text-accent-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-md'
+/** Status colours only: a neutral read stays grey, never the accent. */
+const EYEBROW_COLOR: Partial<Record<StatTone, string>> = { pos: 'var(--pos)', warn: 'var(--warn)', neg: 'var(--neg)' }
+
+const LINK = 'inline-flex min-h-11 items-center gap-0.5 text-sm font-medium text-accent-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-md'
 
 function LinkChevron() {
   return <ChevronRight size={14} strokeWidth={2.2} aria-hidden className="shrink-0" />
@@ -41,17 +46,14 @@ export function CoachRead({ read, eyebrow }: { read: TabRead; eyebrow: string })
   const [open, setOpen] = useState(false)
   return (
     <>
-      <section data-testid="coach-read" data-tone={read.tone} className="flex flex-col gap-1 content-card rounded-[24px] bg-card shadow-[var(--card-edge)] px-4 pb-0.5 pt-4">
-        <VerdictEyebrow tone={read.tone}>{eyebrow}</VerdictEyebrow>
-        <p className="text-[15px] font-semibold leading-snug text-foreground text-pretty" data-testid="coach-read-headline">
+      <section data-testid="coach-read" data-tone={read.tone} className={cardClass({ className: 'flex flex-col gap-2.5 pb-1.5' })}>
+        <p className={EYEBROW_CLASS} style={{ color: EYEBROW_COLOR[read.tone] ?? 'var(--muted-foreground)' }} data-testid="coach-read-eyebrow">
+          {eyebrow}
+        </p>
+        <p className="text-[18px] font-semibold leading-[1.3] text-foreground text-pretty" data-testid="coach-read-headline">
           {read.headline}
         </p>
-        {read.note && (
-          <p className="text-[13px] leading-snug text-[var(--text-2)] text-pretty" data-testid="coach-read-note">
-            {read.note}
-          </p>
-        )}
-        <div className="flex items-center gap-5">
+        <div className="-mt-1.5 flex items-center gap-[22px]">
           {read.rows.length > 0 && (
             <button type="button" onClick={() => setOpen(true)} aria-haspopup="dialog" className={LINK} data-testid="coach-read-why">
               {s.why}
@@ -82,25 +84,17 @@ function WhySheet({ read, eyebrow, onClose }: { read: TabRead; eyebrow: string; 
   return (
     <Sheet
       onClose={onClose}
+      title={eyebrow}
       titleId={titleId}
-      showClose={false}
       testId="why-sheet"
       bodyClassName="flex flex-col gap-3.5"
-      footer={(close) => (
-        <div className="flex gap-2.5">
-          <ButtonLink href="/plan" size="lg" className="flex-1" data-testid="coach-open-plan-button">
-            {s.openPlanButton}
-          </ButtonLink>
-          <Button size="lg" variant="secondary" onClick={close}>
-            {t.analytics.cards.close}
-          </Button>
-        </div>
-      )}
+      footer={
+        <ButtonLink href="/plan" size="lg" className="w-full" data-testid="coach-open-plan-button">
+          {s.openPlanButton}
+        </ButtonLink>
+      }
     >
-      <VerdictEyebrow tone={read.tone} className="[&>span:first-child]:hidden">{eyebrow}</VerdictEyebrow>
-      <h2 id={titleId} className="text-title-3 text-foreground text-pretty">
-        {read.headline}
-      </h2>
+      <h3 className="pt-2 text-title-3 text-foreground text-pretty">{read.headline}</h3>
       <ul className="flex flex-col">
         {read.rows.map((row, i) => {
           const direction = row.direction ?? TREND_DIRECTION[row.trend]

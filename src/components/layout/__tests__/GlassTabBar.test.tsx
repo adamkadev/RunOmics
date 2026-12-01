@@ -3,13 +3,18 @@ import path from 'node:path'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { t } from '@/i18n'
-import { GlassTabBar } from '../GlassTabBar'
+import { GlassTabBar, tabsFor } from '../GlassTabBar'
 import { FullscreenChromeProvider, useSetFullscreenChromeHidden } from '../FullscreenChromeContext'
 
 const push = vi.fn()
 vi.mock('next/navigation', () => ({ usePathname: () => '/', useRouter: () => ({ push }) }))
 
 describe('GlassTabBar', () => {
+  it('drops Analytics from the second athlete\'s bar only', () => {
+    expect(tabsFor(false).map((tab) => tab.href)).toEqual(['/', '/activities', '/plan', '/analytics', '/profile'])
+    expect(tabsFor(true).map((tab) => tab.href)).toEqual(['/', '/activities', '/plan', '/profile'])
+  })
+
   it('keeps exactly five destinations and does not add a Coach tab', () => {
     render(<GlassTabBar />)
 
@@ -97,6 +102,7 @@ describe('GlassTabBar', () => {
   })
 
   it('shrinks to the active tab on a scroll down and comes back', () => {
+    Object.defineProperty(document.documentElement, 'scrollHeight', { value: 3000, configurable: true })
     render(<GlassTabBar />)
     const capsule = screen.getByTestId('tab-bar-capsule')
     const shrunk = screen.getByTestId('tab-bar-collapsed')
@@ -112,7 +118,7 @@ describe('GlassTabBar', () => {
     expect(capsule.hasAttribute('data-collapsed')).toBe(true)
     expect(capsule.contains(shrunk)).toBe(true)
     expect(shrunk.className).toContain('opacity-100')
-    expect(shrunk.getAttribute('aria-label')).toBe(t.nav.showTabs(t.nav.items.dashboard))
+    expect(shrunk.getAttribute('aria-label')).toBe(t.nav.showTabs(t.nav.tabItems.dashboard))
 
     scrollTo(250)
     expect(capsule.style.width).toBe('100%')
@@ -122,6 +128,26 @@ describe('GlassTabBar', () => {
     fireEvent.click(shrunk)
     expect(capsule.style.width).toBe('100%')
     expect(shrunk.className).toContain('opacity-0')
+    scrollTo(0)
+  })
+
+  it('stays shrunk through the bounce at the foot of a short page', () => {
+    Object.defineProperty(document.documentElement, 'scrollHeight', { value: window.innerHeight + 400, configurable: true })
+    render(<GlassTabBar />)
+    const capsule = screen.getByTestId('tab-bar-capsule')
+    const scrollTo = (y: number) => act(() => {
+      Object.defineProperty(window, 'scrollY', { value: y, configurable: true })
+      fireEvent.scroll(window)
+    })
+
+    scrollTo(300)
+    scrollTo(430)
+    expect(capsule.style.width).toBe('var(--tab-bar-h)')
+    scrollTo(400)
+    expect(capsule.style.width).toBe('var(--tab-bar-h)')
+    scrollTo(300)
+    scrollTo(200)
+    expect(capsule.style.width).toBe('100%')
     scrollTo(0)
   })
 

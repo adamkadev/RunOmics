@@ -1,10 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { Check, ChevronDown, ChevronRight, MapPin, X } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, X } from "lucide-react";
 import { GlassLayers, glassClass } from "@/components/ui/GlassSurface";
 import { t } from "@/i18n";
-import { formatKm } from "@/lib/formatters";
+import { formatKm, formatPercent } from "@/lib/formatters";
 import { OWN_ROW_SHARE, type AreaRow } from "./mapUtils";
 import { ChipMenuPanel, useChipMenu } from "./chipMenu";
 
@@ -31,7 +31,7 @@ function AreaOption({ row, name, selected, onPick }: { row: AreaRow; name: strin
             {t.common.runs(row.runs)} · {formatKm(row.km)} {t.units.km}
           </span>
         </span>
-        <span className="font-display text-[15px] font-semibold tabular-nums text-foreground">{row.sharePercent}%</span>
+        <span className="font-display text-[15px] font-semibold tabular-nums text-foreground">{formatPercent(row.sharePercent)}</span>
         <span className="flex justify-end text-accent-text">{selected && <Check size={16} strokeWidth={2.5} />}</span>
       </button>
     </li>
@@ -39,12 +39,11 @@ function AreaOption({ row, name, selected, onPick }: { row: AreaRow; name: strin
 }
 
 export function ClusterPanel({ rows, names, selectedIdx, onSelect }: Props) {
-  const menu = useChipMenu("start");
+  const menu = useChipMenu("end");
   const [unfolded, setUnfolded] = useState(false);
 
   const selectedName = names[selectedIdx] ?? "";
   const totalRuns = rows.reduce((s, r) => s + r.runs, 0);
-  const totalKm = rows.reduce((s, r) => s + r.km, 0);
 
   const own = rows.filter((r, i) => i === 0 || r.sharePercent >= OWN_ROW_SHARE || r.idx === selectedIdx);
   const folded = rows.filter((r) => !own.includes(r));
@@ -59,16 +58,15 @@ export function ClusterPanel({ rows, names, selectedIdx, onSelect }: Props) {
   }
 
   return (
-    <div className="flex min-w-0 flex-1">
+    <div className="flex min-w-0">
       <button
         {...menu.chipProps}
         title={selectedName}
         aria-label={`${t.pages.map.area}: ${selectedName}`}
-        className={glassClass("regular", "flex h-11 min-w-0 flex-1 items-center gap-2 pl-3.5 pr-3 text-foreground")}
+        className={glassClass("regular", "flex h-11 min-w-0 max-w-full items-center gap-1.5 pl-3.5 pr-3 text-foreground")}
       >
         <GlassLayers />
-        <MapPin size={18} strokeWidth={2} aria-hidden="true" className="shrink-0 text-accent" />
-        <span data-testid="area-label" className="min-w-0 flex-1 truncate text-left text-headline text-foreground">{selectedName}</span>
+        <span data-testid="area-label" className="min-w-0 truncate text-left text-[15px] text-foreground">{selectedName}</span>
         <ChevronDown
           size={16}
           strokeWidth={2.2}
@@ -109,7 +107,7 @@ export function ClusterPanel({ rows, names, selectedIdx, onSelect }: Props) {
                   </span>
                 </span>
                 <span className="font-display text-[15px] font-semibold tabular-nums text-muted-foreground">
-                  {totalKm > 0 ? Math.round((foldedKm / totalKm) * 100) : 0}%
+                  {Math.round(folded.reduce((sum, r) => sum + r.share, 0) * 100)}%
                 </span>
                 <span className="flex justify-end text-muted-foreground"><ChevronRight size={16} /></span>
               </button>

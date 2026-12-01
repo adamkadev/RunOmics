@@ -4,6 +4,7 @@ import { render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { Sheet } from '../Sheet'
 import { ActivityFilterSheet } from '@/components/activities/ActivityFilterSheet'
+import { t } from '@/i18n'
 
 const css = readFileSync(path.resolve(__dirname, '../../../app/globals.css'), 'utf8')
 
@@ -14,6 +15,14 @@ describe('a sheet', () => {
     expect(sheet.className).toMatch(/\blg lg-sheet\b/)
     expect(sheet.className).not.toContain('bg-[var(--raised)]')
     expect([...sheet.querySelectorAll(':scope > i')].map((i) => i.className)).toEqual(['lg-blur', 'lg-edge', 'lg-tint'])
+  })
+
+  it('stops a fixed medium sheet at the medium height, its body scrolling, and lets a measured one grow', () => {
+    const { unmount } = render(<Sheet onClose={() => {}} title="Notes" testId="sheet" detent="medium">body</Sheet>)
+    expect(screen.getByTestId('sheet').className).toContain('max-h-[75%]')
+    unmount()
+    render(<Sheet onClose={() => {}} title="Notes" testId="sheet">body</Sheet>)
+    expect(screen.getByTestId('sheet').className).not.toContain('max-h-[75%]')
   })
 
   it('draws its header controls in the light translucent fill, never glass', () => {
@@ -45,7 +54,7 @@ describe('Filter & sort', () => {
     )
     const box = (name: RegExp) => screen.getByRole('checkbox', { name }).querySelector('span')!
     expect(box(/Tempo/).className).toContain('bg-accent')
-    expect(box(/Base/).className).toContain('shadow-[inset_0_0_0_1.5px_var(--radio-ring)]')
-    expect(box(/Base/).className).not.toContain('fill-3')
+    expect(box(new RegExp(t.activityTypes.Base)).className).toContain('shadow-[inset_0_0_0_1.5px_var(--radio-ring)]')
+    expect(box(new RegExp(t.activityTypes.Base)).className).not.toContain('fill-3')
   })
 })

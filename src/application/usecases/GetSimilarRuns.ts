@@ -1,5 +1,6 @@
 import { getAllActivities } from '@/infrastructure/repositories/JsonActivityRepository'
 import type { Activity } from '@/domain/activity/types'
+import { isRunWalk } from '@/domain/activity/runWalk'
 import {
   buildRouteCellSet,
   isSimilarDistance,
@@ -55,9 +56,11 @@ function similarRuns(activities: Activity[], activityId: string): SimilarRunsDat
   if (!current?.route || current.route.length < 2 || current.paceSecPerKm == null) return null
 
   const currentCells = cellSetFor(current)
+  const runWalk = isRunWalk(current, null)
 
   const matched = activities.filter((a) => {
     if (a.id === current.id) return true
+    if (isRunWalk(a, null) !== runWalk) return false
     if (!a.route || a.route.length < 2 || a.paceSecPerKm == null) return false
     if (!isSimilarDistance(a.distanceKm, current.distanceKm)) return false
     return routeSimilarity(cellSetFor(a), currentCells) >= SIMILAR_ROUTE_MIN_SIMILARITY

@@ -1,42 +1,46 @@
 'use client'
 
-import { Fragment, useLayoutEffect, useRef, type ReactNode } from 'react'
+import { Fragment, type ReactNode } from 'react'
 import dynamic from 'next/dynamic'
 import type { ActivityDetailView } from './activityViews'
 import type { ActivityType } from '@/domain/activity/types'
+import type { VerdictTone } from '@/domain/activity/runVerdict'
+import type { NumberRange } from '@/domain/coaching/types'
 import { aerobicDecoupling } from '@/domain/activity/decoupling'
+import { repSet } from '@/domain/activity/repSet'
 import type { QualifiedEffort } from '@/application/usecases/GetRecords'
 import type { DynamicsBaseline } from '@/application/usecases/GetDynamicsBaseline'
+import type { ControlledRunView } from '@/application/coaching/controlledRunView'
 import { RunMapHero } from './RunMapHero'
 import { RunVerdict, RUN_CHIP_CLASS } from './RunVerdict'
-import { RunEffortCard } from './RunEffortCard'
-import { PaceHrPreview } from './PaceHrPreview'
+import { RunEffortCard, hasRunEffort } from './RunEffortCard'
+import { PaceHrPreview, hasPaceHrPreview } from './PaceHrPreview'
 import { KmSplits } from './KmSplits'
 import { BestEfforts } from './BestEfforts'
 import { RunPlace } from './RunPlace'
+import { ControlledThresholdCard } from './ControlledThresholdCard'
+import { RepSetCard, hasRepTargets } from './IntervalSet'
+import { ConditionsChip } from './ConditionsChip'
+import { SectionNav, SECTION_SCROLL_MARGIN, sectionAnchor, type SectionLink } from './SectionNav'
 import type { ChartZones } from './chartStackLanes'
 import { formatClock, formatDistance, formatDurationRounded } from '@/lib/formatters'
 import { ChartCardSkeleton } from '@/components/ui/Skeleton'
 import { StickyBar } from '@/components/ui/StickyBar'
-import { SegmentedTabs, useSegmentedTabs } from '@/components/ui/SegmentedTabs'
 import { TypeDot } from '@/components/ui/TypeDot'
-import { useUrlParam } from '@/lib/useUrlParam'
-import { isStuck, restingTop } from '@/lib/useStuck'
 import { cn } from '@/lib/utils'
 import type { SimilarRunsData } from '@/application/usecases/GetSimilarRuns'
 import { SimilarRuns } from './SimilarRuns'
 import { ActivityNotes } from './ActivityNotes'
-import { conditionsChips, garminActivityUrl } from './runConditions'
+import { garminActivityUrl } from './runConditions'
 import { isWatchId } from '@/lib/garminConnect'
 import { RunShoe, type ShoeOption } from './RunShoe'
 import type { Insight } from '@/lib/gemini'
 import { t } from '@/i18n'
 
-// Both tabs are closed when the page loads, so each loads the first time it
-// is opened rather than with the page.
-const tabLoading = () => <ChartCardSkeleton />
-const ChartStack = dynamic(() => import('./ChartStack').then((m) => m.ChartStack), { loading: tabLoading })
-const RunningDynamics = dynamic(() => import('./RunningDynamics').then((m) => m.RunningDynamics), { loading: tabLoading })
+// Their code loads apart from the page's, while the sections above them draw.
+const sectionLoading = () => <ChartCardSkeleton />
+const ChartStack = dynamic(() => import('./ChartStack').then((m) => m.ChartStack), { loading: sectionLoading })
+const RunningDynamics = dynamic(() => import('./RunningDynamics').then((m) => m.RunningDynamics), { loading: sectionLoading })
 
 interface Props {
   activity: ActivityDetailView
@@ -48,35 +52,35 @@ interface Props {
   comment?: string
   qualifiedEfforts?: QualifiedEffort[]
   aiVerdict: Insight | null
+  verdictTone: VerdictTone
   dynamicsBaseline: DynamicsBaseline | null
-  shoe?: (ShoeOption & { source?: 'choice' | 'default' }) | null
+  shoe?: (ShoeOption & { source?: 'choice' }) | null
   /** The active shoes the owner can pick for this run. */
   shoeOptions?: ShoeOption[]
   similarRuns?: SimilarRunsData | null
+  /** The official result and new ground, in the Efforts section. */
   extras?: ReactNode
-  /** Inside the panel, so a short tab's height falls below it, not between it and the content. */
   footer?: ReactNode
   back?: ReactNode
   share?: ReactNode
   chartZones?: ChartZones | null
+  plannedRepPace?: NumberRange | null
+  /** A controlled threshold run read against its plan: its reps lead the sections. */
+  controlledRun?: ControlledRunView | null
 }
 
-const TAB_IDS = ['overview', 'intervals', 'charts', 'dynamics'] as const
-type TabId = (typeof TAB_IDS)[number]
-
-function isTabId(value: string | null): value is TabId {
-  return value !== null && (TAB_IDS as readonly string[]).includes(value)
-}
+type SectionId = 'reps' | 'splits' | 'zones' | 'efforts' | 'charts' | 'dynamics'
 
 interface PrimaryStat {
-  label: string
   value: string
-  unit?: string
+  caption: string
+  /** Read aloud where the unit alone doesn't say what the figure is: a time under an hour has none. */
+  label?: string
 }
 
-function buildMapStats(activity: ActivityDetailView): PrimaryStat[] {
+function buildMapStats(activity: ActivityDetailView) {
   const s = t.activity.map.stats
-  const stats: PrimaryStat[] = [
+  const stats: { label: string; value: string; unit?: string }[] = [
     { label: s.distance, value: formatDistance(activity.distanceKm), unit: t.units.km },
     { label: s.time, ...formatDurationRounded(activity.durationSeconds) },
   ]
@@ -85,49 +89,63 @@ function buildMapStats(activity: ActivityDetailView): PrimaryStat[] {
   return stats
 }
 
-function buildPrimaryStats(activity: ActivityDetailView): PrimaryStat[] {
-  const s = t.activity.stats
+/** The four figures under the title on one line, each with its unit beside it: "13.0 km", "1:05 h", "5:00 /km", "152 bpm". */
+function buildPrimaryStats(activity: Pick<ActivityDetailView, 'distanceKm' | 'durationSeconds' | 'paceSecPerKm' | 'avgHeartRate'>): PrimaryStat[] {
+  const time = formatDurationRounded(activity.durationSeconds)
   const stats: PrimaryStat[] = [
-    { label: s.distance, value: formatDistance(activity.distanceKm), unit: t.units.km },
-    // As the share card reads it: h:mm from an hour, m:ss under; h:mm:ss took too much of the row.
-    { label: s.duration, ...formatDurationRounded(activity.durationSeconds) },
+    { value: formatDistance(activity.distanceKm), caption: t.units.km },
+    { value: time.value, caption: time.unit, label: t.activity.stats.time },
   ]
-  if (activity.paceSecPerKm) stats.push({ label: s.pace, value: formatClock(activity.paceSecPerKm), unit: t.units.perKm })
-  if (activity.avgHeartRate) stats.push({ label: s.avgHr, value: `${activity.avgHeartRate}`, unit: t.units.bpm })
+  if (activity.paceSecPerKm) stats.push({ value: formatClock(activity.paceSecPerKm), caption: t.units.perKm })
+  if (activity.avgHeartRate) stats.push({ value: `${activity.avgHeartRate}`, caption: t.units.bpm })
   return stats
 }
 
-/**
- * 28 pt where its column allows, else what fits h:mm:ss (3.65 em at 700) in
- * one of four columns 8 pt apart: (100cqi - 24px) / 4 / 3.65.
- */
-const STAT_VALUE_SIZE = 'text-[length:min(28px,calc((100cqi_-_24px)_/_14.6))]'
+/** 26 pt where its quarter allows, else what fits h:mm:ss (3.65 em at 700) in it: (100cqi - 24px) / 4 / 3.65. */
+const STAT_VALUE_SIZE = 'text-[length:min(26px,calc((100cqi_-_24px)_/_14.6))]'
 
-function StatStrip({ stats, testId = 'run-stats' }: { stats: PrimaryStat[]; testId?: string }) {
+function MapCardStats({ stats }: { stats: ReturnType<typeof buildMapStats> }) {
   return (
-    // A fixed 44 pt value row, so a unit's taller inline box cannot lift its
-    // neighbours; column flow keeps each value before its label for VoiceOver.
-    <div
-      className="grid grid-flow-col grid-cols-[repeat(4,minmax(0,1fr))] grid-rows-[44px_auto] gap-x-2 gap-y-0.5 [container-type:inline-size]"
-      data-testid={testId}
-    >
+    <div className="grid grid-flow-col grid-cols-[repeat(4,auto)] grid-rows-[44px_auto] justify-between gap-x-2 gap-y-0.5 [container-type:inline-size]" data-testid="map-card-stats">
       {stats.map((stat) => (
         <Fragment key={stat.label}>
-          <span
-            data-stat-value
-            className={cn(
-              'block h-8 min-w-0 self-end whitespace-nowrap font-bold tracking-[-0.02em] text-foreground',
-              STAT_VALUE_SIZE,
-              'leading-8',
-            )}
-          >
+          <span className={cn('block h-8 min-w-0 self-end whitespace-nowrap font-bold leading-8 tracking-[-0.02em] tabular-nums text-foreground', STAT_VALUE_SIZE)}>
             {stat.value}
             {stat.unit && <span className="ml-[3px] text-[14px] font-normal leading-none tracking-normal text-muted-foreground">{stat.unit}</span>}
           </span>
-          <span data-stat-label className="min-w-0 truncate text-[15px] leading-5 text-muted-foreground">{stat.label}</span>
+          <span className="min-w-0 truncate text-[15px] leading-5 text-muted-foreground">{stat.label}</span>
         </Fragment>
       ))}
     </div>
+  )
+}
+
+function StatRow({ stats }: { stats: PrimaryStat[] }) {
+  return (
+    // One line, units beside the figures: a caption row under them cost 24 pt for words the units already say.
+    <div className="flex items-baseline justify-between gap-2" data-testid="run-stats">
+      {stats.map((stat, i) => (
+        <span key={i} className="flex min-w-0 items-baseline gap-[3px] whitespace-nowrap">
+          <span data-stat-value className="text-[clamp(18px,5.9vw,22px)] font-bold leading-7 tracking-[-0.02em] tabular-nums text-foreground">
+            {stat.value}
+          </span>
+          {stat.caption && (
+            <span data-stat-label className="text-[13px] text-muted-foreground">
+              {stat.caption}
+            </span>
+          )}
+          {stat.label && <span className="sr-only">{stat.label}</span>}
+        </span>
+      ))}
+    </div>
+  )
+}
+
+function Section({ id, children }: { id: SectionId; children: ReactNode }) {
+  return (
+    <section id={sectionAnchor(id)} aria-label={t.activity.tabs[id === 'splits' ? 'intervals' : id]} className={cn('flex flex-col gap-3.5', SECTION_SCROLL_MARGIN)}>
+      {children}
+    </section>
   )
 }
 
@@ -141,6 +159,7 @@ export function ActivityDetailClient({
   comment,
   qualifiedEfforts,
   aiVerdict,
+  verdictTone,
   dynamicsBaseline,
   shoe = null,
   shoeOptions = NO_SHOES,
@@ -150,16 +169,11 @@ export function ActivityDetailClient({
   back,
   share,
   chartZones = null,
+  plannedRepPace = null,
+  controlledRun = null,
 }: Props) {
   const type = shownType ?? activity.type
-  // In ?tab=, so going back from Charts or Dynamics lands on it again.
-  const [tabParam, setTabParam] = useUrlParam('tab')
-  const stats = buildPrimaryStats(activity)
-  const stripRef = useRef<HTMLDivElement>(null)
-  // Whether the strip was pinned when a tab was picked, until the new tab is drawn.
-  const switchRef = useRef<{ pinned: boolean } | null>(null)
-  const hasSecondaryCharts = !!(activity.elevationProfile || activity.paceSamples || activity.cadenceSamples)
-  const hasCharts = hasSecondaryCharts || !!activity.hrSamples
+  const hasCharts = !!(activity.elevationProfile || activity.paceSamples || activity.cadenceSamples || activity.hrSamples)
   const hasSplits = !!(activity.splits && activity.splits.length > 0)
   const hasDynamics = !!(
     activity.strideLengthM != null ||
@@ -167,37 +181,31 @@ export function ActivityDetailClient({
     activity.verticalOscillationMm != null ||
     activity.verticalRatioPct != null
   )
+  const decoupling = aerobicDecoupling(activity)
+  const hasZones = hasRunEffort({ hrZones: activity.hrZones, aer: activity.aerTrainingEffect, ana: activity.anaTrainingEffect, decoupling })
+  const hasPreview = hasPaceHrPreview(activity.paceSamples, activity.hrSamples)
+  const hasBestEfforts = Object.entries(activity.bestEfforts ?? {}).some(([key, value]) => key !== '1mile' && value != null)
 
-  const bestEfforts = activity.bestEfforts && (
-    <BestEfforts bestEfforts={activity.bestEfforts} qualifiedEfforts={qualifiedEfforts} />
-  )
-  const recordsFirst = !!qualifiedEfforts?.some((effort) => activity.bestEfforts?.[effort.key] != null)
+  const set = !controlledRun && activity.splits ? repSet(activity.splits, plannedRepPace) : null
+  // A Base run's intervals are run/walk or strides, not reps to grade: they stay in its splits.
+  const liftedSet = type !== 'Base' && hasRepTargets(set) ? set : null
+  const hasReps = !!controlledRun || !!liftedSet
 
-  const tabs = [
-    { id: 'overview' as const, label: t.activity.tabs.overview, show: true },
-    { id: 'intervals' as const, label: t.activity.tabs.intervals, show: hasSplits },
-    { id: 'charts' as const, label: t.activity.tabs.charts, show: hasCharts },
-    { id: 'dynamics' as const, label: t.activity.tabs.dynamics, show: hasDynamics },
-  ].filter((item) => item.show)
-  const tab: TabId = isTabId(tabParam) && tabs.some((item) => item.id === tabParam) ? tabParam : 'overview'
-  const setTab = (next: TabId) => {
-    if (next === tab) return
-    switchRef.current = { pinned: stripRef.current ? isStuck(stripRef.current) : false }
-    setTabParam(next === 'overview' ? null : next)
+  const scrollToCharts = hasCharts
+    ? () => document.getElementById(sectionAnchor('charts'))?.scrollIntoView({ block: 'start' })
+    : undefined
+
+  const sectionShown: Record<SectionId, boolean> = {
+    reps: hasReps,
+    splits: hasSplits || hasPreview,
+    zones: hasZones,
+    efforts: hasBestEfforts || !!extras || !!similarRuns,
+    charts: hasCharts,
+    dynamics: hasDynamics,
   }
-  const detailTabs = useSegmentedTabs({ ids: tabs.map((item) => item.id), value: tab, onChange: setTab })
-  const e = t.activity.effort
-
-  // A tab picked with the strip pinned keeps it pinned, the new tab from its
-  // top; one picked lower down never opens the new tab under the strip.
-  useLayoutEffect(() => {
-    const switched = switchRef.current
-    switchRef.current = null
-    const strip = stripRef.current
-    if (!switched || !strip) return
-    const pinnedAt = restingTop(strip) - (parseFloat(getComputedStyle(strip).top) || 0)
-    if (switched.pinned || window.scrollY > pinnedAt) window.scrollTo({ top: Math.max(0, pinnedAt), behavior: 'instant' })
-  }, [tab])
+  const links: SectionLink<SectionId>[] = (Object.keys(sectionShown) as SectionId[])
+    .filter((id) => sectionShown[id])
+    .map((id) => ({ id, label: t.activity.tabs[id === 'splits' ? 'intervals' : id] }))
 
   return (
     <>
@@ -205,6 +213,7 @@ export function ActivityDetailClient({
         route={activity.route ?? null}
         back={back}
         share={share}
+        conditions={activity.weather ? <ConditionsChip weather={activity.weather} /> : undefined}
         card={
           <div className="flex flex-col gap-2.5">
             <div className="flex items-baseline justify-between gap-3">
@@ -214,15 +223,17 @@ export function ActivityDetailClient({
               </span>
               <span className="shrink-0 text-[13px] text-muted-foreground">{dateLabel}</span>
             </div>
-            <StatStrip stats={buildMapStats(activity)} testId="map-card-stats" />
+            <MapCardStats stats={buildMapStats(activity)} />
           </div>
         }
       />
 
-      <header className="-mt-1 flex flex-col gap-1">
-        <p data-title-sub className="flex flex-wrap items-center gap-x-1.5 text-[15px] leading-5 text-muted-foreground" data-testid="activity-subtitle">
+      {/* 20 pt over the map's foot, past the page's 12 pt gap. */}
+      <header className="relative -mt-8 flex flex-col gap-0.5">
+        <p data-title-sub className="flex flex-wrap items-center gap-x-1.5 text-[13px] leading-5 text-[var(--text-2)]" data-testid="activity-subtitle">
           <TypeDot type={type} />
-          {name.trim().toLowerCase() !== t.activityTypes[type].toLowerCase() && (
+          {/* A title that starts with its type ("Easy run…", "Footing") says it already. */}
+          {!name.trim().toLowerCase().startsWith(t.activityTypes[type].toLowerCase()) && (
             <>
               {t.activityTypes[type]}
               <span aria-hidden>·</span>
@@ -231,7 +242,7 @@ export function ActivityDetailClient({
           {dateLabel}
           <RunPlace activityId={activity.id} start={activity.route?.[0] ?? null} />
         </p>
-        <h1 data-title-late className="text-display text-foreground">
+        <h1 data-title-late className="text-[28px] font-bold leading-tight tracking-[-0.02em] text-foreground">
           {name}
         </h1>
         {/* Under the title too, so it fades with the date line rather than
@@ -241,19 +252,9 @@ export function ActivityDetailClient({
         )}
       </header>
 
-      <StatStrip stats={stats} />
-      {activity.gapSecPerKm != null && activity.elevationGain != null && (() => {
-        const [lead, pace, rest] = t.activity.stats.gap(`${formatClock(activity.gapSecPerKm)} ${t.units.perKm}`, `${Math.round(activity.elevationGain)}`)
-        return (
-          <p className="-mt-2 text-[13px] text-muted-foreground" data-testid="run-gap">
-            {lead}
-            <b className="font-semibold text-foreground">{pace}</b>
-            {rest}
-          </p>
-        )
-      })()}
+      <StatRow stats={buildPrimaryStats(activity)} />
 
-      <RunVerdict activity={activity} type={type} aiVerdict={aiVerdict}>
+      <RunVerdict activity={activity} type={type} tone={verdictTone} aiVerdict={aiVerdict}>
         {activity.hrUntrusted ? (
           <span className={cn(RUN_CHIP_CLASS, 'font-semibold text-[var(--warn)]')} data-testid="run-hr-untrusted">
             {t.activity.dataQuality.hrUntrusted[activity.hrUntrusted]}
@@ -264,14 +265,8 @@ export function ActivityDetailClient({
           )
         )}
         <span className={RUN_CHIP_CLASS} data-testid="run-effort">
-          {activity.rpe !== null ? t.activities.row.rpeValue(activity.rpe) : `${e.label} ${e.notLogged}`}
+          {activity.rpe !== null ? t.activities.row.rpeValue(activity.rpe) : `${t.activity.effort.label} ${t.activity.effort.notLogged}`}
         </span>
-        {activity.weather &&
-          conditionsChips(activity.weather).map((text) => (
-            <span key={text} className={RUN_CHIP_CLASS} data-testid="run-conditions">
-              {text}
-            </span>
-          ))}
         <RunShoe
           activityId={activity.id}
           shoe={shoe}
@@ -281,72 +276,77 @@ export function ActivityDetailClient({
         <ActivityNotes activityId={activity.id} />
       </RunVerdict>
 
-      {tabs.length > 1 && (
-        <StickyBar ref={stripRef} top="var(--sticky-top, var(--top-scrim))" className="-mb-2">
-          <SegmentedTabs
-            tabs={detailTabs}
-            items={tabs}
-            label={t.activity.tabs.groupLabel}
-            size="md"
-            fill
-          />
+      {links.length > 1 && (
+        <StickyBar top="var(--sticky-top, var(--top-scrim))" className="-mb-2">
+          <SectionNav sections={links} label={t.activity.tabs.groupLabel} />
         </StickyBar>
       )}
 
-      {/* At least a screen tall on a phone, so a short tab still lets the strip
-          scroll up to the title bar. */}
-      <div
-        {...(tabs.length > 1 ? detailTabs.panelProps : {})}
-        className={cn(
-          'flex flex-col gap-3.5 outline-none',
-          tabs.length > 1 && 'max-lg:min-h-[calc(100dvh_-_var(--safe-top)_-_var(--safe-bottom)_-_15rem)]',
-        )}
-        data-testid="activity-panel"
-      >
-        {tab === 'overview' && (
-          <>
-            {recordsFirst && bestEfforts}
-            {extras}
-            <PaceHrPreview
-              paceSamples={activity.paceSamples}
-              hrSamples={activity.hrSamples}
-              distanceKm={activity.distanceKm}
-              onShowCharts={hasCharts ? () => setTab('charts') : undefined}
-            />
-            <RunEffortCard
-              hrZones={activity.hrZones}
-              aer={activity.aerTrainingEffect}
-              ana={activity.anaTrainingEffect}
-              decoupling={aerobicDecoupling(activity)}
-              onShowCharts={hasCharts ? () => setTab('charts') : undefined}
-            />
-            {similarRuns && <SimilarRuns data={similarRuns} />}
-            {!recordsFirst && bestEfforts}
-          </>
-        )}
+      {sectionShown.reps && (
+        <Section id="reps">
+          {controlledRun ? (
+            <ControlledThresholdCard view={controlledRun} />
+          ) : (
+            liftedSet && <RepSetCard set={liftedSet} />
+          )}
+        </Section>
+      )}
 
-        {tab === 'intervals' && <KmSplits activity={activity} />}
+      {sectionShown.splits && (
+        <Section id="splits">
+          <PaceHrPreview
+            paceSamples={activity.paceSamples}
+            hrSamples={activity.hrSamples}
+            distanceKm={activity.distanceKm}
+          />
+          <KmSplits activity={activity} plannedRepPace={plannedRepPace} repsOnOverview={hasReps} />
+        </Section>
+      )}
 
-        {tab === 'charts' && (
+      {sectionShown.zones && (
+        <Section id="zones">
+          <RunEffortCard
+            hrZones={activity.hrZones}
+            aer={activity.aerTrainingEffect}
+            ana={activity.anaTrainingEffect}
+            decoupling={decoupling}
+            onShowCharts={scrollToCharts}
+          />
+        </Section>
+      )}
+
+      {sectionShown.efforts && (
+        <Section id="efforts">
+          {activity.bestEfforts && <BestEfforts bestEfforts={activity.bestEfforts} qualifiedEfforts={qualifiedEfforts} />}
+          {extras}
+          {similarRuns && <SimilarRuns data={similarRuns} />}
+        </Section>
+      )}
+
+      {sectionShown.charts && (
+        <Section id="charts">
           <ChartStack
             distanceKm={activity.distanceKm}
             hrSamples={activity.hrSamples}
             avgHr={activity.avgHeartRate}
             paceSamples={activity.paceSamples}
             avgPaceSecPerKm={activity.paceSecPerKm}
-            gapSamples={activity.gapSamples ?? null}
             cadenceSamples={activity.cadenceSamples}
             avgCadence={activity.cadenceSpm}
             elevationProfile={activity.elevationProfile}
             elevationGain={activity.elevationGain}
             zones={chartZones}
           />
-        )}
+        </Section>
+      )}
 
-        {tab === 'dynamics' && <RunningDynamics activity={activity} baseline={dynamicsBaseline} />}
+      {sectionShown.dynamics && (
+        <Section id="dynamics">
+          <RunningDynamics activity={activity} baseline={dynamicsBaseline} />
+        </Section>
+      )}
 
-        {footer}
-      </div>
+      {footer}
     </>
   )
 }

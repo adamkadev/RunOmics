@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import type { HeroWorkoutView } from '@/components/plan/planWorkoutView'
 import { t } from '@/i18n'
-import { TodaySessionCard } from '../TodaySessionCard'
+import { NextSessionRow, TodaySessionCard } from '../TodaySessionCard'
 import type { SessionCard } from '../nextSession'
 
 const STRIDES = [
@@ -34,11 +34,30 @@ describe('TodaySessionCard', () => {
     expect(screen.getAllByRole('link')).toHaveLength(1)
   })
 
-  it('heads the card with the day in the accent', () => {
+  it('heads the card with the day in grey, not the accent', () => {
     render(<TodaySessionCard card={card()} />)
     const eyebrow = screen.getByText('Tomorrow · Tue 20')
-    expect(eyebrow.className).toContain('text-accent-text')
+    expect(eyebrow.className).toContain('text-muted-foreground')
     expect(eyebrow.className).toContain('uppercase')
+  })
+
+  it("puts today's run at display size with no eyebrow, and another day's smaller under its eyebrow", () => {
+    const { unmount } = render(<TodaySessionCard card={card({ eyebrow: null, date: '2026-10-19' })} />)
+    expect(screen.getByTestId('session-title').className).toContain('text-title-1')
+    expect(screen.getByTestId('session-card')).not.toHaveTextContent('Tomorrow')
+    unmount()
+
+    render(<TodaySessionCard card={card()} />)
+    expect(screen.getByTestId('session-title').className).toContain('text-headline')
+  })
+
+  it('leads a rest day with the rest, then the next session below a hairline, still one link', () => {
+    render(<TodaySessionCard card={card({ rest: 'No run today. Easy tomorrow.' })} />)
+    expect(screen.getByTestId('session-rest')).toHaveTextContent(t.dashboard.todayHero.restDay)
+    expect(screen.getByTestId('session-rest-line')).toHaveTextContent('No run today. Easy tomorrow.')
+    expect(screen.getByTestId('session-next')).toHaveTextContent('Tomorrow · Tue 20')
+    expect(screen.getByTestId('session-next').className).toContain('border-t')
+    expect(screen.getAllByRole('link')).toHaveLength(1)
   })
 
   it('draws the bar only for a session built of steps', () => {
@@ -61,5 +80,23 @@ describe('TodaySessionCard', () => {
 
     rerender(<TodaySessionCard card={card()} />)
     expect(screen.queryByTestId('session-heat')).toBeNull()
+  })
+
+  it('gives today\'s session a See the steps button instead of a card-wide link', () => {
+    render(<TodaySessionCard card={card({ eyebrow: null })} today="2026-10-20" />)
+    expect(screen.getByTestId('session-card').tagName).toBe('SECTION')
+    const button = screen.getByTestId('session-see-steps')
+    expect(button).toHaveAttribute('href', '/plan?date=2026-10-20')
+    expect(button).toHaveTextContent(t.dashboard.seeSteps)
+    expect(screen.getAllByRole('link')).toHaveLength(1)
+  })
+})
+
+describe('NextSessionRow', () => {
+  it('folds the next session to one row with its day, km and heart-rate cap', () => {
+    render(<NextSessionRow next={{ date: '2026-10-25', title: 'Long run', km: '16', inDays: 1, kind: 'long_run', workout: EASY }} hrCap={163} />)
+    const row = screen.getByTestId('next-session-row')
+    expect(row).toHaveAttribute('href', '/plan?date=2026-10-25')
+    expect(row).toHaveTextContent(`Long run · 16 ${t.units.km} · ${t.dashboard.nextRow.hrCap(163)}`)
   })
 })

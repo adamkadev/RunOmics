@@ -2,19 +2,20 @@
 
 import { useEffect, useState, type ReactNode } from 'react'
 import type { User } from 'firebase/auth'
-import Link from 'next/link'
 import { useRouter } from 'next/navigation'
+import { cn } from '@/lib/utils'
+import Link from 'next/link'
 import { ChevronRight } from 'lucide-react'
-import { SectionDivider } from '@/components/ui/SectionLabel'
 import { isClientFirebaseConfigured } from '@/lib/firebaseConfig'
 import { loadAuth } from '@/lib/loadAuth'
 import { useOwnerAuth } from '@/lib/useOwnerAuth'
 import { authorizedFetch } from '@/lib/ownerFetch'
 import { SIGN_IN_PATH, endSiteSession, replacePage } from '@/lib/siteSession'
-import { formatRelativeAgo } from '@/lib/formatters'
+import { formatKm, formatRelativeAgo } from '@/lib/formatters'
 import { useMounted } from '@/lib/useMounted'
 import { t } from '@/i18n'
 import { BackButton } from '@/components/ui/BackButton'
+import { PageHeader } from '@/components/layout/PageHeader'
 import { Button } from '@/components/ui/Button'
 import { Toast, useToast } from '@/components/ui/Toast'
 import { AccentPicker } from './AccentPicker'
@@ -24,7 +25,7 @@ import { DataSourceInfo, type SyncDevice } from './DataSourceInfo'
 import { RecentErrors } from './RecentErrors'
 import { ScheduledJobs } from './ScheduledJobs'
 import { GarminSeriesStatus, type GarminSeriesProps } from './GarminSeriesStatus'
-import { ConnectedMark, GarminTile } from './GarminMark'
+import { ConnectedMark } from './GarminMark'
 import { NotificationsForm } from './NotificationsForm'
 import { BuildInfo } from './BuildInfo'
 import { GoalsRacesSection } from './GoalsRacesSection'
@@ -51,11 +52,11 @@ interface Props {
   zones?: Zones
   privateSite?: boolean
   garminSeries?: GarminSeriesProps
+  /** Rounded as Shoes and All time show them, so the gap is the one a reader can check. */
+  shoeGap?: { shoeKm: number; withoutKm: number }
 }
 
-export const ATHLETE_HREF = '/athlete'
-
-export function SettingsClient({ goalsRaces, lastSyncedAt, activityCount, device, zones, privateSite = false, garminSeries }: Props) {
+export function SettingsClient({ goalsRaces, lastSyncedAt, activityCount, device, zones, privateSite = false, garminSeries, shoeGap }: Props) {
   const { user, isOwner, loading } = useOwnerAuth()
   // Signed out from the first render (no Firebase), a page cached hours ago would not hydrate on a relative time.
   const mounted = useMounted()
@@ -109,39 +110,52 @@ export function SettingsClient({ goalsRaces, lastSyncedAt, activityCount, device
 
   if (!user) {
     return (
-      <div className="flex flex-col gap-3.5">
+      <div className="flex flex-col gap-3">
         <SettingsHeader />
+        {/* The Apple ID row of iOS Settings: an optional step, so not an accent button. */}
+        <button
+          type="button"
+          onClick={handleSignIn}
+          disabled={signingIn}
+          className={cn(GROUP_CARD, 'grid min-h-[60px] w-full grid-cols-[minmax(0,1fr)_auto_10px] items-center gap-3 px-4 py-2.5 text-left disabled:opacity-60')}
+          data-testid="account-card"
+        >
+          <span className="min-w-0">
+            <b className="block text-[15px] font-semibold text-foreground">{signingIn ? t.settings.auth.signingIn : t.settings.auth.signInRow}</b>
+            <span className="block text-[13px] text-muted-foreground">{t.settings.auth.signInHint}</span>
+          </span>
+          <span className="text-sm text-muted-foreground">{t.settings.auth.provider}</span>
+          <ChevronRight size={16} className={CHEVRON} aria-hidden="true" />
+        </button>
         <AppearanceSection />
-        <ProfileSection zones={zones} />
-
-        <Section title={t.settings.sections.data}>
-          <div className={GROUP_CARD}>
-            <div className="flex items-center gap-3 px-4 py-3" data-testid="garmin-row" data-row-thumb>
-              <GarminTile />
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-semibold text-foreground">{device?.name ?? t.settings.dataSource.garmin}</p>
-                <p className="mt-0.5 text-xs leading-snug text-muted-foreground">
-                  {lastSyncedAt && <ConnectedMark />}
+        <WatchSection
+          zones={zones}
+          device={
+            <a href={GARMIN_CONNECT_URL} target="_blank" rel="noreferrer" className={cn(GROUP_ROW, 'min-h-[60px]')} data-testid="garmin-row">
+              <span className="min-w-0">
+                <span className="block truncate text-foreground">{device?.name ?? t.settings.dataSource.garmin}</span>
+                <span className="block text-[12px] leading-4 text-muted-foreground text-pretty">
+                  {lastSyncedAt && <ConnectedMark lastSyncedAt={lastSyncedAt} />}
                   {lastSyncedAt && mounted
                     ? t.settings.dataSource.readOnlySynced(formatRelativeAgo(lastSyncedAt), t.common.runs(activityCount))
                     : t.settings.dataSource.readOnly}
-                </p>
-              </div>
-            </div>
-            {/* The export is owner-only, so signed out the row asks for the sign-in. */}
-            <button type="button" onClick={handleSignIn} className={`${GROUP_ROW} transition-colors hover:bg-[var(--surface-2)]`}>
-              <span className="min-w-0 truncate text-sm text-foreground">{t.settings.dataExport.title}</span>
-              <span className="shrink-0 text-sm font-medium text-accent-text">{t.settings.rowAction.signIn}</span>
-            </button>
-          </div>
-        </Section>
+                </span>
+              </span>
+              <ChevronRight size={16} className={CHEVRON} aria-hidden="true" />
+            </a>
+          }
+        />
 
-        <Section title={t.settings.sections.notifications}>
-          <div className={`${GROUP_CARD} flex flex-col gap-3.5 px-4 py-4`}>
-            <p className="text-sm text-muted-foreground">{t.settings.auth.signInToManage}</p>
-            <Button variant="primary" onClick={handleSignIn} disabled={signingIn} className="h-11 w-full rounded-xl text-sm">
-              {signingIn ? t.settings.auth.signingIn : t.settings.auth.signIn}
-            </Button>
+        <Section title={t.settings.sections.account}>
+          <div className={GROUP_CARD}>
+            <div className={GROUP_ROW} data-testid="export-row">
+              <span className="min-w-0 truncate text-muted-foreground">{t.settings.dataExport.title}</span>
+              <span className="shrink-0 text-sm text-muted-foreground">{t.settings.rowAction.needsAccount}</span>
+            </div>
+            <div className={GROUP_ROW} data-testid="notifications-row">
+              <span className="min-w-0 truncate text-muted-foreground">{t.settings.sections.notifications}</span>
+              <span className="shrink-0 text-sm text-muted-foreground">{t.settings.rowAction.needsAccount}</span>
+            </div>
           </div>
         </Section>
 
@@ -164,10 +178,10 @@ export function SettingsClient({ goalsRaces, lastSyncedAt, activityCount, device
   }
 
   return (
-    <div className="flex flex-col gap-3.5">
+    <div className="flex flex-col gap-3">
       <SettingsHeader />
       <AppearanceSection />
-      <ProfileSection owner={user} zones={zones} />
+      <WatchSection owner={user} zones={zones} />
 
       {goalsRaces && (
         <Section title={t.settings.sections.goalsRaces} testId="goals-races">
@@ -177,6 +191,9 @@ export function SettingsClient({ goalsRaces, lastSyncedAt, activityCount, device
 
       <Section title={t.settings.sections.data}>
         <DataSourceInfo lastSyncedAt={lastSyncedAt} activityCount={activityCount} device={device} user={user} onDataLive={router.refresh} />
+        {shoeGap && shoeGap.withoutKm > 0 && (
+          <p className={FOOTNOTE} data-testid="shoe-gap">{t.shoes.tracked(formatKm(shoeGap.shoeKm), formatKm(shoeGap.withoutKm))}</p>
+        )}
       </Section>
 
       <Section title={t.settings.sections.notifications}>
@@ -205,19 +222,19 @@ export function SettingsClient({ goalsRaces, lastSyncedAt, activityCount, device
 
 function SettingsHeader() {
   return (
-    <header className="mb-1.5">
-      <BackButton label={t.pages.settings.back} fallbackHref="/profile" className="lg:hidden" />
-      <h1 className="text-display text-foreground">{t.pages.settings.title}</h1>
-    </header>
+    <PageHeader back={<BackButton label={t.pages.settings.back} fallbackHref="/profile" />} backOnPhoneOnly title={t.pages.settings.title} />
   )
 }
 
+const CHEVRON = 'shrink-0 text-muted-foreground'
+const FOOTNOTE = 'mx-2 -mt-1 text-[12px] leading-4 text-muted-foreground text-pretty'
+
 function Section({ title, children, testId }: { title: string; children: ReactNode; testId?: string }) {
   return (
-    <section className="flex scroll-mt-16 flex-col gap-2" id={testId} data-testid={testId}>
-      <SectionDivider as="h2" className="px-1">
+    <section className="flex scroll-mt-16 flex-col gap-3" id={testId} data-testid={testId}>
+      <h2 data-bar-fade className="mx-1.5 mt-1.5 text-eyebrow uppercase text-muted-foreground">
         {title}
-      </SectionDivider>
+      </h2>
       {children}
     </section>
   )
@@ -233,10 +250,10 @@ function AppearanceSection() {
           <ThemeSegmented />
         </div>
         <GlowRow className={GROUP_ROW} />
-        <div className="flex flex-col gap-3 px-4 pb-4 pt-3">
-          <div className="flex items-baseline justify-between gap-3">
-            <p className="text-[17px] tracking-[-0.027rem] text-foreground">{a.accent.title}</p>
-            <p className="text-[13px] text-muted-foreground">{a.accent.caption}</p>
+        <div className={cn(GROUP_ROW, 'min-h-[60px]')}>
+          <div className="min-w-0">
+            <p className="text-foreground">{a.accent.title}</p>
+            <p className="text-[12px] leading-4 text-muted-foreground">{a.accent.caption}</p>
           </div>
           <AccentPicker />
         </div>
@@ -248,8 +265,8 @@ function AppearanceSection() {
 export function zonesSummary(zones: Zones | undefined): string | null {
   const p = t.settings.profile
   const parts = [
-    zones?.lthrBpm !== undefined ? p.lthr(zones.lthrBpm) : null,
     zones?.maxHrBpm !== undefined ? p.maxHr(zones.maxHrBpm) : null,
+    zones?.lthrBpm !== undefined ? p.lthr(zones.lthrBpm) : null,
   ].filter((part): part is string => part !== null)
   return parts.length > 0 ? parts.join(' · ') : null
 }
@@ -269,40 +286,36 @@ function useOwnerBody(owner: User | null): Body | null {
   return body
 }
 
-function ProfileSection({ owner = null, zones }: { owner?: User | null; zones?: Zones }) {
+function WatchSection({ owner = null, zones, device }: { owner?: User | null; zones?: Zones; device?: ReactNode }) {
   const body = useOwnerBody(owner)
   const rows = body ? bodyMetrics(body) : []
   const summary = zonesSummary(zones)
+  if (!device && rows.length === 0 && !summary) return null
   return (
-    <Section title={t.settings.sections.profile} testId="settings-profile">
+    <Section title={t.settings.sections.watch} testId="settings-profile">
       <div className={GROUP_CARD}>
+        {device}
         {/* One <dl> per row: the group draws a separator between its direct children. */}
         {rows.map((row) => (
-          <dl key={row.label} className={`${GROUP_ROW} text-sm`}>
+          <dl key={row.label} className={GROUP_ROW}>
             <dt className="text-foreground">{row.label}</dt>
-            <dd className="tabular-nums text-muted-foreground" data-testid="profile-value">
+            <dd className="text-sm tabular-nums text-muted-foreground" data-testid="profile-value">
               {row.value}
               {row.unit && <span className="ml-1">{row.unit}</span>}
             </dd>
           </dl>
         ))}
-        <Link href={ATHLETE_HREF} className={`${GROUP_ROW} text-sm transition-colors hover:bg-[var(--surface-2)]`} data-testid="athlete-zones-row">
-          <span className="min-w-0 truncate text-foreground">{t.pages.athlete.title}</span>
-          <span className="flex shrink-0 items-center gap-1.5 text-muted-foreground">
-            {summary && <span className="tabular-nums">{summary}</span>}
-            <ChevronRight size={16} aria-hidden className="shrink-0 text-subtle" />
-          </span>
-        </Link>
+        {summary && (
+          <Link href="/athlete" className={GROUP_ROW} data-testid="profile-zones">
+            <span className="text-foreground">{t.settings.profile.heartRate}</span>
+            <span className="flex min-w-0 items-center gap-3">
+              <span className="truncate text-sm tabular-nums text-muted-foreground">{summary}</span>
+              <ChevronRight size={16} className={CHEVRON} aria-hidden="true" />
+            </span>
+          </Link>
+        )}
       </div>
-      <a
-        href={GARMIN_CONNECT_URL}
-        target="_blank"
-        rel="noreferrer"
-        className="hit-44 self-start px-1 text-[13px] leading-[18px] text-muted-foreground transition-opacity hover:opacity-80"
-        data-testid="profile-garmin-link"
-      >
-        {t.settings.profile.readOnly}
-      </a>
+      <p className={FOOTNOTE} data-testid="profile-read-only">{t.settings.profile.readOnly}</p>
     </Section>
   )
 }

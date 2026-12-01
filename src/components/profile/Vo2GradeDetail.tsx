@@ -1,5 +1,6 @@
 import type { Vo2GradeView } from '@/application/usecases/GetVo2Grade'
 import { BackButton } from '@/components/ui/BackButton'
+import { PageHeader } from '@/components/layout/PageHeader'
 import { GlassSurface } from '@/components/ui/GlassSurface'
 import { EYEBROW_CLASS } from '@/components/ui/SectionLabel'
 import { formatDate, formatKm } from '@/lib/formatters'
@@ -23,15 +24,13 @@ export function Vo2GradeDetail({ view }: { view: Vo2GradeView }) {
 
   return (
     <div className="space-y-3">
-      <div>
-        <BackButton label={g.back} fallbackHref="/athlete" />
-        <h1 className="text-display text-foreground">{g.title}</h1>
+      <PageHeader back={<BackButton label={g.back} fallbackHref="/athlete" />} title={g.title}>
         {view.status === 'graded' && (
-          <p className="mt-1 text-footnote text-muted-foreground">
+          <p className="text-footnote text-muted-foreground">
             <GradeBandLabel band={view.band} /> · {g.source}
           </p>
         )}
-      </div>
+      </PageHeader>
 
       {view.status === 'calibrating' ? <Vo2GradeCard view={view} /> : <Ladder view={view} />}
     </div>
@@ -51,10 +50,10 @@ function Ladder({ view }: { view: Graded }) {
                 key={band.grade}
                 aria-current={you || undefined}
                 data-testid={`grade-row-${band.grade}`}
-                className={cn('grid items-center gap-3 px-4 py-3', i > 0 && 'border-t border-border', you && 'bg-muted')}
+                className={cn('grid items-center gap-3 px-4 py-3', i > 0 && 'border-t border-border', you && 'bg-[color-mix(in_srgb,var(--accent)_12%,transparent)]')}
                 style={{ gridTemplateColumns: '2.75rem minmax(0,1fr) auto' }}
               >
-                <span className="font-display text-title3 font-bold text-foreground">{band.grade}</span>
+                <span className={cn('font-display text-title3 font-bold', you ? 'text-accent-text' : 'text-foreground')}>{band.grade}</span>
                 <span className="text-subhead text-foreground">
                   {rangeText(band.min, band.max)}
                   {you && <span className="text-muted-foreground"> · {g.you(one(view.value))}</span>}

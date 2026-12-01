@@ -1,3 +1,4 @@
+import type { Metadata } from 'next'
 import { getGoalsPageData } from '@/application/usecases/GetGoalsData'
 import { GoalsClient } from '@/components/goals/GoalsClient'
 import { appTodayIso } from '@/lib/calendarDate'
@@ -7,7 +8,9 @@ import { BackButton } from '@/components/ui/BackButton'
 import { t } from '@/i18n'
 import { loadData } from '@/application/usecases/LoadData'
 
-export const revalidate = 3600
+export const metadata: Metadata = { title: t.goals.title }
+
+export const revalidate = 86400
 
 export default async function GoalsPage() {
   await loadData()
@@ -21,6 +24,6 @@ export default async function GoalsPage() {
     : null
 
   return (
-    <GoalsClient data={data} today={today} block={block} back={<BackButton label={t.goals.back} fallbackHref="/profile" />} />
+    <GoalsClient data={data} today={today} block={block} back={<BackButton variant="round" label={t.goals.back} fallbackHref="/profile" />} />
   )
 }

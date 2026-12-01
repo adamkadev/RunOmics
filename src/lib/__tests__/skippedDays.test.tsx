@@ -68,8 +68,8 @@ describe('skipped days', () => {
 
 describe('marking a missed session skipped', () => {
   const missed = async () => {
-    const { DoneDayCard } = await import('@/components/plan/PlanDayCard')
-    render(<DoneDayCard date="2026-10-20" kind={null} title="Easy" planned="8 km" acts={[]} fit={null} />)
+    const { SkipControl } = await import('@/components/plan/PlanDayCard')
+    render(<SkipControl date="2026-10-20" />)
   }
 
   it('asks the owner why, and stores the reason on the day', async () => {
@@ -87,9 +87,21 @@ describe('marking a missed session skipped', () => {
   it('offers nobody else the choice', async () => {
     auth.isOwner = false
     vi.resetModules()
-    await missed()
+    const { WeekView } = await import('@/components/plan/WeekView')
+    render(
+      <WeekView
+        weekStart={new Date(2026, 9, 19)}
+        byDate={new Map()}
+        byDatePlanned={new Map([['2026-10-20', { date: '2026-10-20', name: 'Easy', type: 'Base', distanceM: 8_000 }]])}
+        today="2026-10-22"
+        atPresent
+        onToday={() => {}}
+        planPhaseRanges={[]}
+      />,
+    )
 
-    expect(screen.getByTestId('done-line').textContent).toContain(t.sessionState.missed)
+    expect(screen.getByTestId('day-2026-10-20').dataset.state).toBe('missed')
+    expect(screen.getByTestId('day-2026-10-20').querySelector('button')).toBeNull()
     expect(screen.queryByTestId('skip-toggle')).toBeNull()
   })
 })

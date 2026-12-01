@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest'
 import type { WeeklyTrendPoint } from '@/application/usecases/GetAnalyticsData'
 import type { LoadRiskPanel } from '@/application/usecases/GetLoadRiskPanel'
 import { addDays, isoDate } from '@/lib/calendarDate'
+import { t } from '@/i18n'
+import { paceNotes } from '../PerformanceTab'
+import { windowLabels } from '../AnalyticsKit'
 import {
   coachRead,
   yearOverYear,
@@ -11,8 +14,10 @@ import {
   formView,
   heatView,
   longRunView,
+  LONG_RUN_MIN_RUNS,
   MISSED_CLUSTER,
   missedClusters,
+  openingPeriod,
   paceShift,
   predictionRows,
   predictionTone,
@@ -50,6 +55,7 @@ function week(date: string, over: Partial<WeeklyTrendPoint> = {}): WeeklyTrendPo
     zoneSeconds: {},
     longestKm: 0,
     longestDate: null,
+    runs: 4,
     thresholdSessions: 0,
     intervalSessions: 0,
     ...over,
@@ -60,12 +66,11 @@ const mondays = (n: number, last = '2026-09-21') =>
   Array.from({ length: n }, (_, i) => isoDate(addDays(new Date(`${last}T00:00:00`), -(n - 1 - i) * 7)))
 
 describe('the tab windows', () => {
-  it('ends the load window today and steps back a whole window per swipe', () => {
-    // The last 28 / 84 / 365 days ending today.
-    expect(dayWindow(TODAY, '4w')).toEqual({ start: '2026-08-30', end: TODAY, days: 28, live: true })
-    expect(dayWindow(TODAY, '4w', 1)).toMatchObject({ start: '2026-08-02', end: '2026-08-29', days: 28, live: false })
-    expect(dayWindow(TODAY, '12w')).toMatchObject({ start: '2026-07-05', days: 84 })
-    expect(dayWindow(TODAY, '1y')).toMatchObject({ start: '2025-09-27', days: 365 })
+  it('starts the load window on the week tabs\' Monday, ends it today, and steps back a whole window per swipe', () => {
+    expect(dayWindow(TODAY, '4w')).toEqual({ start: '2026-08-31', end: TODAY, days: 27, live: true })
+    expect(dayWindow(TODAY, '4w', 1)).toMatchObject({ start: '2026-08-03', end: '2026-08-30', days: 28, live: false })
+    expect(dayWindow(TODAY, '12w')).toMatchObject({ start: weekWindow(TODAY, '12w').start })
+    expect(dayWindow(TODAY, '1y')).toMatchObject({ start: weekWindow(TODAY, '1y').start })
   })
 
   it('ends the week window on the current week, Monday to Sunday', () => {
@@ -88,7 +93,7 @@ describe('D1 Load', () => {
     expect(view.form).toBe(-7)
     expect(view.band).toBe('neutral')
     expect(view.fitness).toBe(Math.round(last.ctl))
-    expect(view.bars).toHaveLength(28)
+    expect(view.bars).toHaveLength(27)
     expect(view.yMax).toBe(75)
   })
 
@@ -104,14 +109,14 @@ describe('D1 Load', () => {
       ...Array.from({ length: 5 }, () => 'detraining' as const),
       'recovery' as const,
       ...Array.from({ length: 8 }, () => 'overreaching' as const),
-      ...Array.from({ length: 14 }, () => 'productive' as const),
-    ].map((status, i) => ({ date: isoDate(addDays(new Date('2026-08-30T00:00:00'), i)), status }))
+      ...Array.from({ length: 13 }, () => 'productive' as const),
+    ].map((status, i) => ({ date: isoDate(addDays(new Date('2026-08-31T00:00:00'), i)), status }))
     const view = statusView(days, dayWindow(TODAY, '4w'))!
     expect(view.current).toBe('productive')
-    expect(view.count).toBe(14)
-    // "13 of the last 28 days", not 27.
+    expect(view.count).toBe(13)
     expect(view.days).toBe(28)
     expect(view.cells).toHaveLength(28)
+    expect(view.cells[0]!.status).toBeNull()
     expect(view.totals.map((t) => t.status)).toEqual(['productive', 'overreaching', 'detraining', 'recovery'])
   })
 
@@ -158,19 +163,18 @@ describe('D2 Performance', () => {
       ['5k', 70],
       ['10k', 125],
     ])
-    // In seconds, printed like each row's change.
-    expect(predictionTrend(rows)).toEqual({ kind: 'slipped', lo: 70, hi: 125, count: 2, of: 2 })
+    expect(predictionTrend(rows)).toEqual({ kind: 'slipped', top: '10k', by: 125, count: 2, of: 2 })
   })
 
   // One rule for the row and the sentence: any slower time is a caution.
   it('reads a prediction as moved by the same rule its row is coloured by', () => {
     const days = [
-      { date: '2026-07-16', seconds: { '5k': 1208, '10k': 2544, half: 5712, marathon: 12611 } },
+      { date: '2026-07-20', seconds: { '5k': 1208, '10k': 2544, half: 5712, marathon: 12611 } },
       { date: '2026-10-07', seconds: { '5k': 1224, '10k': 2552, half: 5770, marathon: 12765 } },
     ]
     const rows = predictionRows(days, dayWindow('2026-10-07', '12w'))
     expect(rows.map(predictionTone)).toEqual(['worse', 'worse', 'worse', 'worse'])
-    expect(predictionTrend(rows)).toEqual({ kind: 'slipped', lo: 8, hi: 154, count: 4, of: 4 })
+    expect(predictionTrend(rows)).toEqual({ kind: 'slipped', top: 'marathon', by: 154, count: 4, of: 4 })
     // Only a change that prints as 0 s holds.
     const level = predictionRows([days[0]!, { date: '2026-10-07', seconds: { ...days[0]!.seconds, '5k': 1208.3 } }], dayWindow('2026-10-07', '12w'))
     expect(predictionTone(level[0]!)).toBe('flat')
@@ -183,6 +187,15 @@ describe('D2 Performance', () => {
     expect(view.delta4w).toBe(-0.03)
     expect(view.heatCost).toBe(0.03)
     expect(view.trend).toBe('dipping')
+  })
+
+  it('reads efficiency\'s four and twelve weeks back by the calendar, so a break is no baseline', () => {
+    const before = mondays(8, '2026-03-09').map((d) => week(d, { ef: 0.8, efAdjusted: 0.8 }))
+    const back = mondays(4, '2026-09-21').map((d) => week(d, { ef: 0.66, efAdjusted: 0.66 }))
+    const view = efficiencyView([...before, ...back], back, '2026-09-27')!
+    expect(view.now).toBe(0.66)
+    expect(view.delta4w).toBeNull()
+    expect(view.delta12w).toBeNull()
   })
 
   it('reads RPE over four weeks against the four before', () => {
@@ -237,6 +250,20 @@ describe('D3 Volume', () => {
     expect(view.over).toBe(2)
   })
 
+  it('flags no week of fewer than four runs, where one run is most of any week', () => {
+    const few = rows.map((r) => (r.point ? { ...r, point: { ...r.point, runs: LONG_RUN_MIN_RUNS - 1 } } : r))
+    expect(longRunView(few)!.over).toBe(0)
+  })
+
+  it('judges only the finished weeks with runs enough, so the count and the bars share one rule', () => {
+    const few = rows.map((r, i) => (r.point && i < 3 ? { ...r, point: { ...r.point, runs: LONG_RUN_MIN_RUNS - 1 } } : r))
+    const view = longRunView(few)!
+    expect(view.judged).toBe(8)
+    expect(view.bars.slice(0, 3).every((b) => !b.judged && !b.over)).toBe(true)
+    expect(view.bars.at(-1)!.judged).toBe(false)
+    expect(view.bars.filter((b) => b.over).every((b) => b.judged)).toBe(true)
+  })
+
   it('takes the weekly average it is given while the window is the current one', () => {
     expect(weeklyDistanceView(rows, 26.4)!.avg).toBe(26.4)
     expect(weeklyDistanceView(rows)!.withoutPlan).toBe(0)
@@ -262,6 +289,13 @@ describe('D3 Volume', () => {
   })
 })
 
+describe('openingPeriod', () => {
+  it('opens a 12-week tab on 4 weeks while fewer than 4 of them have runs', () => {
+    expect(openingPeriod('12w', mondays(3).map((d) => week(d, { distanceKm: 5 })), TODAY)).toBe('4w')
+    expect(openingPeriod('12w', mondays(4).map((d) => week(d, { distanceKm: 5 })), TODAY)).toBe('12w')
+  })
+})
+
 describe('D4 Intensity', () => {
   const window = weekWindow(TODAY, '4w')
   const zones = (easy: number, mod: number, hard: number) => ({ 1: 0, 2: easy * 3600, 3: mod * 3600, 4: hard * 3600, 5: 0 })
@@ -280,6 +314,11 @@ describe('D4 Intensity', () => {
     expect(view.total).toBe('grew')
   })
 
+  it('has no quality card when nothing was run or planned', () => {
+    const plan = window.weeks.map((d) => ({ week: d, planKm: null, planQuality: 0 }))
+    expect(qualityView(weekRows(window.weeks.map((d) => week(d)), plan, window, TODAY), plan)).toBeNull()
+  })
+
   it("marks the plan's quality sessions not run as missed, never in the week under way", () => {
     const weeks = window.weeks.map((d, i) => week(d, { thresholdSessions: 1, intervalSessions: i % 2 }))
     const plan = window.weeks.map((d) => ({ week: d, planKm: null, planQuality: 2 }))
@@ -293,18 +332,29 @@ describe('D4 Intensity', () => {
     expect(view.avg).toBe(1.3)
   })
 
-  // A session past the plan was still run, so it is drawn as run; "extra" is said in the totals, where done splits
-  // into on-plan plus extra and the three add up.
-  it('draws every session run, and totals done as on plan plus extra', () => {
+  it('draws a session past the plan as extra, and totals done as on plan plus extra', () => {
     const weeks = window.weeks.map((d, i) => week(d, { thresholdSessions: i === 0 ? 3 : 1, intervalSessions: 0 }))
     const plan = window.weeks.map((d) => ({ week: d, planKm: null, planQuality: 2 }))
     const view = qualityView(weekRows(weeks, plan, window, TODAY), plan)!
-    expect(view.weeks[0]).toEqual(['done', 'done', 'done'])
+    expect(view.weeks[0]).toEqual(['done', 'done', 'extra'])
     expect(view.weeks[1]).toEqual(['done', 'missed'])
-    // The week under way owes one, and owing is not missing.
     expect(view.weeks[3]).toEqual(['done', 'planned'])
     expect(view.totals).toEqual({ done: 6, onPlan: 5, extra: 1, missed: 2, planned: 8 })
     expect(view.totals.done).toBe(view.totals.onPlan + view.totals.extra)
+  })
+
+  it('draws every session as extra in a week the plan says nothing about', () => {
+    const weeks = window.weeks.map((d) => week(d, { thresholdSessions: 1, intervalSessions: 0 }))
+    const plan = [{ week: window.weeks[0]!, planKm: null, planQuality: 1 }]
+    const view = qualityView(weekRows(weeks, plan, window, TODAY), plan)!
+    expect(view.weeks[0]).toEqual(['done'])
+    expect(view.weeks[1]).toEqual(['extra'])
+  })
+
+  it('draws every session as done when the window has no plan', () => {
+    const weeks = window.weeks.map((d) => week(d, { thresholdSessions: 1, intervalSessions: 0 }))
+    const view = qualityView(weekRows(weeks, [], window, TODAY), [])!
+    expect(view.weeks.flat().every((d) => d === 'done')).toBe(true)
   })
 })
 
@@ -424,5 +474,30 @@ describe('race prediction deltas on one line (v5.5 #21)', () => {
     expect(signedChange(-70)).toBe('−1:10')
     expect(signedChange(0.2)).toBe('0 s')
     expect(signedChange(null)).toBeNull()
+  })
+})
+
+describe('paceNotes', () => {
+  it('signs a pace change in seconds', () => {
+    expect(paceNotes({ now: 261, delta: -13 }, { now: 350, delta: -20 })).toEqual({ threshold: '−13 s', easy: '−20 s' })
+  })
+
+  it('says held inside each pace’s noise band', () => {
+    const held = t.analytics.cards.summary.held
+    expect(paceNotes({ now: 261, delta: 0.3 }, { now: 350, delta: 2 })).toEqual({ threshold: held, easy: held })
+  })
+
+  it('leaves out a pace without a change', () => {
+    expect(paceNotes(null, { now: 420, delta: null })).toEqual({ threshold: null, easy: null })
+  })
+})
+
+describe('windowLabels', () => {
+  it('gives each tick its year when the window spans a new year', () => {
+    expect(windowLabels(['2025-11-16', '2026-05-17', '2026-11-07'], false)).toEqual(["Nov ’25", "May ’26", "Nov ’26"])
+  })
+
+  it('keeps day and month inside one year', () => {
+    expect(windowLabels(['2026-08-01', '2026-09-01', '2026-10-01'], false)).toEqual(['Aug 1', 'Sep 1', 'Oct 1'])
   })
 })

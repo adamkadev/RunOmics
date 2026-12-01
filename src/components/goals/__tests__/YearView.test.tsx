@@ -44,33 +44,25 @@ describe('YearView annual goal card', () => {
     for (const projection of [BEHIND, onTrack]) {
       const { container } = render(<YearView yearData={yearData(projection)} today={TODAY} />)
       const fill = container.querySelector<HTMLElement>('[data-testid="goal-fill"]')
-      expect(fill!.className).toContain('bg-accent')
+      expect(fill!.className).toContain('bg-[var(--data-done)]')
     }
   })
 
-  it('marks the projection on the bar with a labelled tick', () => {
+  it('dashes the projection past the done fill, labelled on the bar', () => {
     const { container } = render(<YearView yearData={yearData(BEHIND)} today={TODAY} />)
-    const marker = container.querySelector<HTMLElement>('[aria-label*="1,705"]')
-    expect(marker).not.toBeNull()
-    expect(marker!.style.left).toBe('85.25%')
-    expect(marker!.style.background).toBe('var(--warn)')
-    expect(screen.getByText(p.projectedMark('1,705')).getAttribute('style')).toContain('var(--warn)')
+    expect(container.querySelector('[aria-label*="1,705"]')).not.toBeNull()
+    const dash = screen.getByTestId('goal-projection')
+    expect(dash.className).toContain('border-dashed')
+    expect(dash.style.left).toBe('66.05%')
+    expect(parseFloat(dash.style.width)).toBeCloseTo(19.2)
   })
 
-  it('names the projection as the headline under the bar, in the shortfall tone', () => {
+  it('says the goal as three numbers: km to go, projected in the shortfall tone, km a week against the need', () => {
     render(<YearView yearData={yearData(BEHIND)} today={TODAY} />)
-
-    // Only the short verdict is in the tone; the need follows in text-2.
-    const headline = screen.getByTestId('projection-verdict')
-    expect(headline.textContent).toBe(p.shortAtPace('295'))
-    expect(headline.getAttribute('style')).toContain('var(--warn)')
-    expect(screen.getByTestId('projection-line').textContent).toContain(p.closes('29', '25'))
-    expect(screen.getByTestId('goal-left').textContent).toBe(p.toGo('679'))
-  })
-
-  it('states what the goal still needs per week, muted beneath the projection', () => {
-    const { container } = render(<YearView yearData={yearData(BEHIND)} today={TODAY} />)
-    expect(container.textContent).toContain(p.closes('29', '25'))
+    expect(screen.getByTestId('goal-left').textContent).toBe('679')
+    expect(screen.getByTestId('projection-verdict').textContent).toBe('1,705')
+    expect(screen.getByTestId('projection-verdict').getAttribute('style')).toContain('var(--warn)')
+    expect(screen.getByTestId('goal-stats').textContent).toBe(`679${p.toGo}1,705${p.projectedCaption}25/29${p.weekly}`)
   })
 
   it('groups thousands the same way everywhere in the card', () => {
@@ -85,19 +77,10 @@ describe('YearView annual goal card', () => {
     expect(container.textContent).not.toContain('%')
   })
 
-  it('signs the outcome from the projection, not from the status', () => {
-    const surplus: GoalProjection = {
-      weeklyRate: 41,
-      weeklyNeeded: 35,
-      projectedYearKm: 2030,
-      status: 'on_track',
-      deltaKm: 30,
-    }
-    const { container } = render(<YearView yearData={yearData(surplus)} today={TODAY} />)
-    // 2030 against a 2000 goal is a surplus, though `status` is merely 'on_track'.
-    expect(container.textContent).toContain(p.overAtPace('30'))
-    expect(container.textContent).not.toContain(p.shortAtPace('30'))
-    expect(screen.getByTestId('projection-verdict').getAttribute('style')).toContain('var(--pos)')
+  it('signs the outcome from the projection, not from the status, a surplus in ink', () => {
+    const surplus: GoalProjection = { weeklyRate: 41, weeklyNeeded: 35, projectedYearKm: 2030, status: 'on_track', deltaKm: 30 }
+    render(<YearView yearData={yearData(surplus)} today={TODAY} />)
+    expect(screen.getByTestId('projection-verdict').getAttribute('style')).toContain('var(--foreground)')
   })
 
   it('marks a reached goal with a pill', () => {
@@ -112,8 +95,9 @@ describe('a year that is over (3.1)', () => {
   it('states the final km against the goal, with no projection', () => {
     const past = { ...yearData(BEHIND), year: YEAR - 1, projection: null }
     render(<YearView yearData={past} today={TODAY} />)
-    expect(screen.getByTestId('goal-left').textContent).toBe(p.finalShort('679'))
-    expect(screen.queryByTestId('projection-line')).toBeNull()
+    expect(screen.getByTestId('goal-left').textContent).toBe('679')
+    expect(screen.getByTestId('goal-stats').textContent).toContain(p.short)
+    expect(screen.queryByTestId('projection-verdict')).toBeNull()
     expect(screen.queryByTestId('goal-projection')).toBeNull()
   })
 })

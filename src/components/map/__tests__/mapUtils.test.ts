@@ -1,6 +1,9 @@
 import { describe, it, expect } from 'vitest'
 import {
   matchesFilters,
+  nearestSnap,
+  otherAreas,
+  runsInView,
   activeFilterCount,
   buildHeatTracks,
   mercatorX,
@@ -20,6 +23,7 @@ import type { RouteCluster, RouteMeta } from '@/application/usecases/GetAllRoute
 const meta = (over: Partial<RouteMeta> = {}): RouteMeta => ({
   id: 'a1',
   type: 'Base',
+  kind: 'Base',
   year: '2026',
   date: '2026-01-01',
   distanceKm: 5,
@@ -33,8 +37,8 @@ const f = (over: Partial<HeatFilters> = {}): HeatFilters => ({ years: [], types:
 describe('activeFilterCount', () => {
   it('counts the narrowed filters, not the ticks', () => {
     expect(activeFilterCount(f())).toBe(0)
-    expect(activeFilterCount(f({ types: ['Race', 'Tempo'] }))).toBe(1)
-    expect(activeFilterCount(f({ types: ['Race'], years: ['2026', '2025'] }))).toBe(2)
+    expect(activeFilterCount(f({ types: ['races', 'workouts'] }))).toBe(1)
+    expect(activeFilterCount(f({ types: ['races'], years: ['2026', '2025'] }))).toBe(2)
   })
 })
 
@@ -53,14 +57,17 @@ describe('matchesFilters', () => {
   })
 
   it('takes any of several types or years', () => {
-    expect(matchesFilters(meta({ type: 'Tempo' }), f({ types: ['Race', 'Tempo'] }))).toBe(true)
-    expect(matchesFilters(meta({ type: 'Base' }), f({ types: ['Race', 'Tempo'] }))).toBe(false)
+    expect(matchesFilters(meta({ kind: 'Tempo' }), f({ types: ['races', 'workouts'] }))).toBe(true)
+    expect(matchesFilters(meta({ kind: 'Base' }), f({ types: ['races', 'workouts'] }))).toBe(false)
+    // The list's groups: a long run is easy running, a VO2 Max session a workout.
+    expect(matchesFilters(meta({ kind: 'LongRun' }), f({ types: ['easy'] }))).toBe(true)
+    expect(matchesFilters(meta({ kind: 'VO2Max' }), f({ types: ['workouts'] }))).toBe(true)
     expect(matchesFilters(meta({ year: '2025' }), f({ years: ['2026', '2025'] }))).toBe(true)
   })
 
   it('combines year and type (both must match)', () => {
-    expect(matchesFilters(meta({ year: '2026', type: 'Base' }), f({ years: ['2026'], types: ['Base'] }))).toBe(true)
-    expect(matchesFilters(meta({ year: '2026', type: 'Base' }), f({ years: ['2026'], types: ['Race'] }))).toBe(false)
+    expect(matchesFilters(meta({ year: '2026', kind: 'Base' }), f({ years: ['2026'], types: ['easy'] }))).toBe(true)
+    expect(matchesFilters(meta({ year: '2026', kind: 'Base' }), f({ years: ['2026'], types: ['races'] }))).toBe(false)
   })
 })
 
@@ -176,14 +183,19 @@ describe('areaRows', () => {
 
   it('orders areas by km and states each share of km, the card basis (v4.8)', () => {
     expect(areaRows(clusters, routeMeta, { years: [], types: [] })).toEqual([
-      { idx: 1, runs: 1, km: 18, sharePercent: 45 },
-      { idx: 0, runs: 3, km: 22, sharePercent: 55 },
+      { idx: 1, runs: 1, km: 18, sharePercent: 45, share: 0.45 },
+      { idx: 0, runs: 3, km: 22, sharePercent: 55, share: 0.55 },
     ].sort((a, b) => b.km - a.km))
+  })
+
+  it('shares by all the running, untracked runs included, as the area card does', () => {
+    const rows = areaRows(clusters, routeMeta, { years: [], types: [] }, [{ kind: 'easy', year: '2026', distanceKm: 40 }] as never)
+    expect(rows.map((r) => r.sharePercent)).toEqual([28, 23])
   })
 
   it('follows the filters and drops areas left empty', () => {
     const rows = areaRows(clusters, routeMeta, { years: ['2025'], types: [] })
-    expect(rows).toEqual([{ idx: 0, runs: 1, km: 10, sharePercent: 100 }])
+    expect(rows).toEqual([{ idx: 0, runs: 1, km: 10, sharePercent: 100, share: 1 }])
   })
 })
 
@@ -193,6 +205,14 @@ describe('computeAreaTerritory', () => {
     const routes: [number, number][][] = [[[0, 0], [0.001, 0.001]], [[1, 1], [1.001, 1.001]]]
     const territory = computeAreaTerritory(cluster('a', [0]), routeMeta, routes, { years: [], types: [] })
     expect(territory).toMatchObject({ percentVolume: 75, km: 30, routeCount: 1 })
+  })
+
+  it('shares of all the running, the runs without a track counted as the page counts them', () => {
+    const routeMeta = [meta({ distanceKm: 30 }), meta({ distanceKm: 10 })]
+    const routes: [number, number][][] = [[[0, 0], [0.001, 0.001]], [[1, 1], [1.001, 1.001]]]
+    const untracked = [{ kind: 'Base' as const, year: '2026', distanceKm: 20 }, { kind: 'Base' as const, year: '2020', distanceKm: 100 }]
+    expect(computeAreaTerritory(cluster('a', [0]), routeMeta, routes, { years: [], types: [] }, untracked)?.percentVolume).toBe(19)
+    expect(computeAreaTerritory(cluster('a', [0]), routeMeta, routes, { years: ['2026'], types: [] }, untracked)?.percentVolume).toBe(50)
   })
 
   // Three runs from the same door: 1 km, 2 km and 5 km out, due east.
@@ -214,5 +234,37 @@ describe('computeAreaTerritory', () => {
 
   it('has no card until the area\'s routes have arrived', () => {
     expect(computeAreaTerritory(cluster('a', [0, 1, 2]), routeMeta, [], { years: [], types: [] })).toBeNull()
+  })
+})
+
+describe('the area sheet', () => {
+  const row = (idx: number, sharePercent: number) => ({ idx, runs: 1, km: 1, sharePercent, share: sharePercent / 100 })
+
+  it('gives the big other areas a row each and folds the small ones into one', () => {
+    const { own, folded, foldedShare } = otherAreas([row(0, 51), row(1, 41), row(2, 4), row(3, 3), row(4, 1)], 0)
+    expect(own.map((r) => r.idx)).toEqual([1])
+    expect(folded.map((r) => r.idx)).toEqual([2, 3, 4])
+    expect(foldedShare).toBeCloseTo(0.08)
+  })
+
+  it('never folds a single area, and shows the next one when none is big', () => {
+    expect(otherAreas([row(0, 90), row(1, 6), row(2, 4)], 0)).toMatchObject({ own: [{ idx: 1 }, { idx: 2 }], folded: [] })
+    expect(otherAreas([row(0, 90), row(1, 4), row(2, 3), row(3, 3)], 0).own.map((r) => r.idx)).toEqual([1])
+  })
+
+  it('settles at the height nearest where the finger let go', () => {
+    const heights = { down: 130, first: 380, full: 740 }
+    expect(nearestSnap(200, heights, 'first')).toBe('down')
+    expect(nearestSnap(600, heights, 'first')).toBe('full')
+    expect(nearestSnap(380, heights, 'full')).toBe('first')
+  })
+
+  it('counts a run in view when any of its points is inside the map', () => {
+    const routes: [number, number][][] = [
+      [[0, 0], [0.5, 0.5], [2, 2]],
+      [[5, 5], [6, 6]],
+    ]
+    expect(runsInView(routes, [0, 1], { minLon: 1, minLat: 1, maxLon: 3, maxLat: 3 }, 1)).toEqual([0])
+    expect(runsInView(routes, [0, 1], null)).toEqual([])
   })
 })

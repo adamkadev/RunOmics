@@ -1,5 +1,4 @@
 import type { User } from 'firebase/auth'
-import type { AvoidCircle } from '@/domain/explore/avoidSpots'
 import type { RouteCandidate } from '@/domain/explore/types'
 import { authorizedFetch } from '@/lib/ownerFetch'
 import { reportClientError } from '@/lib/reportClientError'
@@ -15,7 +14,8 @@ export interface RouteBatchRequest {
   seeds: number[]
   /** One list per seed: the way through the quartier from a start outside it. */
   vias?: [number, number][][]
-  avoid?: AvoidCircle[]
+  /** How many of each list the first ask goes through (routePlan's `firsts`). */
+  firsts?: number[]
 }
 
 export interface RouteBatch {

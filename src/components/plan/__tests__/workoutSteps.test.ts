@@ -63,6 +63,11 @@ describe('the steps list', () => {
     expect(rows[0]).toMatchObject({ title: t.plan.steps.warmup, detail: '5:30–6:24 → 4:52–5:05 → 4:40–4:52 /km', duration: '19:52' })
   })
 
+  it('names the strides of a hill session as hill sprints', () => {
+    const rows = stepRows({ steps: STRIDES, type: 'Base', kind: 'easy', color: 'var(--zone-2)', totalSeconds: 2_720, hills: true })
+    expect(rows[1]!.title).toBe(t.plan.steps.hillSprints(4, '20s'))
+  })
+
   it('reads an easy run with strides as its body and its strides', () => {
     const rows = stepRows({ steps: STRIDES, type: 'Base', kind: 'easy', color: 'var(--zone-2)', totalSeconds: 2_720 })
     expect(rows.map((r) => r.title)).toEqual([t.plan.kinds.easy, t.plan.steps.strides(4, '20s')])
@@ -72,7 +77,7 @@ describe('the steps list', () => {
 
   it('is one row for a session without steps, its pace from the effort', () => {
     const rows = stepRows({ steps: null, type: 'Base', kind: 'long', color: 'var(--zone-2)', totalSeconds: 5_400, pace: '5:30–6:24 /km' })
-    expect(rows).toEqual([{ key: 'main', tone: 'work', fill: 'var(--zone-2)', title: t.plan.kinds.long, detail: 'Z2 · 5:30–6:24 /km', duration: `1:30 ${t.units.hour}` }])
+    expect(rows).toEqual([{ key: 'main', tone: 'work', fill: 'var(--zone-2)', title: t.plan.kinds.long, detail: 'Z2 · 5:30–6:24 /km', duration: `1 ${t.units.hour} 30` }])
   })
 
   it('writes whole minutes with a prime and the rest as a clock', () => {
@@ -95,8 +100,8 @@ describe('walking in the steps list', () => {
   const details = (steps: WorkoutStep[], kind: 'easy' | 'quality', type: 'Base' | 'Threshold' = 'Base') =>
     stepRows({ steps, type, kind, color: COLOR, totalSeconds: 1_380 }).map((r) => r.detail)
 
-  it('calls a run/walk session’s untargeted warm-up, breaks and cool-down a walk', () => {
-    expect(details(runWalk(), 'easy')).toEqual([t.plan.steps.walk, `Z2 · ${t.plan.row.walk('1:00')}`, t.plan.steps.walk])
+  it('calls a run/walk session’s untargeted breaks a walk but its warm-up and cool-down easy', () => {
+    expect(details(runWalk(), 'easy')).toEqual([t.plan.steps.easy, `Z2 · ${t.plan.row.walk('1:00')}`, t.plan.steps.easy])
   })
 
   it('calls any break at a walking pace a walk, whatever the session', () => {
